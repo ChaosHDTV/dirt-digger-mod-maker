@@ -730,7 +730,7 @@ def to_object(name, sh, M=None):
     return o
 
 
-def picture(p, size=(1024, 512), models=()):
+def picture(p, size=(1024, 512), models=(), plain=False):
     """preview.png: the vehicle from the front left. Uses a small scene of its own, yours isn't touched."""
     sc = bpy.data.scenes.new("DDM picture")
     folder = tempfile.mkdtemp(prefix="ddm_")
@@ -790,7 +790,7 @@ def picture(p, size=(1024, 512), models=()):
         rd.image_settings.file_format = "PNG"
         sc.view_settings.view_transform, sc.view_settings.exposure = "Standard", 1.15
         sh = sc.display.shading
-        sh.light, sh.color_type, sh.show_cavity, sh.cavity_type, sh.show_shadows, sh.shadow_intensity = "STUDIO", "TEXTURE" if models else "MATERIAL", True, "BOTH", True, .35
+        sh.light, sh.color_type, sh.show_cavity, sh.cavity_type, sh.show_shadows, sh.shadow_intensity = "STUDIO", "TEXTURE" if models and not plain else "MATERIAL", True, "BOTH", True, .35
         sh.background_type, sh.background_color = "VIEWPORT", (.45, .56, .68)
         sc.display.light_direction = (-.35, -.25, .90)
         bpy.ops.render.render(write_still=True, scene=sc.name)
@@ -804,6 +804,9 @@ def picture(p, size=(1024, 512), models=()):
                 (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.cameras).remove(data)
         w = sc.world
         bpy.data.scenes.remove(sc)
+        g = bpy.data.materials.get("DDM ground")
+        if g is not None and g.users == 0:
+            bpy.data.materials.remove(g)
         if w and w.users == 0:
             bpy.data.worlds.remove(w)
         if os.path.exists(path):

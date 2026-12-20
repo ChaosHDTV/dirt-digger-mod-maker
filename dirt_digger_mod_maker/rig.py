@@ -287,10 +287,11 @@ def guess_engine(scene):
     if v.frame is None:
         return
     m = v.mass()
-    want = "PICKUP" if m < 4500 else "LIGHT" if m < 8500 else "HEAVY"
+    load = round(v.volume() * s.dirt * 800, -2) if v.bed() is not v.frame and v.volume() else round(m * .6, -2)
+    full = m + load                                          # it has to pull away loaded too
+    want = "PICKUP" if m < 4500 and full < 12000 else "LIGHT" if m < 8500 and full < 16000 else "HEAVY"
     if s.kind == "wheeled" and s.drive != want:
         s.drive = want
-    load = round(v.volume() * s.dirt * 800, -2) if v.bed() is not v.frame and v.volume() else round(m * .6, -2)
     if abs(s.payload - load) > 100:
         s.payload = load
 

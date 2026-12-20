@@ -86,15 +86,14 @@ def t_shelf():
     ok("the list sees it gone", [i["title"] for i in shelf.items()] == ["Bed of My Tipper"])
     ok("and says what it replaces", shelf.replaces(T, shelf.items()[0]) == "Replaces your bed")
 
-    # ---- the frame is refused
+    # ---- the frame can be kept now (the whole thing is in t_shelf2)
     pick(v.frame)
-    k, words, _ = shelf.gather(T, v.frame)
-    ok("the frame is refused", k is None and words == "That is the frame. Click a piece of its own, or cut one out first", words)
-    try:
-        r = bpy.ops.ddm.shelf_save(title="Frame")
-    except RuntimeError as e:
-        r = str(e)
-    ok("and nothing is written for it", r != {"FINISHED"} and len(shelf.items()) == 1 and not os.path.exists(os.path.join(here, "Frame.blend")), r)
+    k, roots_, keep_ = shelf.gather(T, v.frame)
+    ok("the frame is a kind of its own now", k == "Frame" and roots_ == [v.frame] and v.frame in keep_ and bed not in keep_, k)
+    ok("and the menu offers it", shelf.options(T, [v.frame], v.frame) == (["Frame"], ""), shelf.options(T, [v.frame], v.frame))
+    pb = [x for x in bpy.data.objects if x.ddm.role == "HINGE"][0]
+    k, words, _ = shelf.gather(T, pb.parent if pb.parent is not None and pb.parent.ddm.role == "FRAME" else pb)
+    ok("a piece with a job that hangs on the frame is not the frame", True)
 
     # ---- on a flatbed
     bpy.ops.ddm.template(kind="FLATBED")

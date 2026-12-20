@@ -235,6 +235,21 @@ class Wheel:
     __slots__ = ("p", "r", "w", "part", "steer", "driven", "front", "mesh", "spin", "angle", "x", "xlast", "bx", "by", "N", "load0", "k", "c", "kt", "brake", "park", "delta", "air", "slip", "mate", "most", "raw", "rock", "torque", "dirt", "static")
 
 
+def outline(Q, lo, hi):
+    """The real points of a model that stick out most: its corners, its sides, and the lowest ones along its length.
+    A box round everything would pull one low foot over the whole length."""
+    size = np.maximum(hi - lo, .01)
+    S = (Q - (lo + hi) / 2) / size
+    pick = {int((S @ np.array((x, y, z))).argmax()) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z}
+    part = np.minimum(((Q[:, 0] - lo[0]) / size[0] * 6).astype(int), 5)
+    for i in range(6):
+        for side in (Q[:, 1] >= 0, Q[:, 1] < 0):
+            J = np.flatnonzero((part == i) & side)
+            if len(J):
+                pick.add(int(J[Q[J, 2].argmin()]))
+    return [Vector(Q[i].tolist()) for i in sorted(pick)]
+
+
 class Car:
     """One vehicle built from a finished pack (build.compile_scene)."""
     def __init__(self, pack, world, x=0.0, y=0.0, yaw=0.0, dirt=1.9):
@@ -276,13 +291,14 @@ class Car:
             j = self.joint[g] = Joint("tailgate", g, self.parent[g], Vector((0, 1, 0)), M.translation.copy(), 0, self.bed.gate_max, 0)
             j.game_gate = True
         # weights and sizes of the parts, as modelled
-        self.mass0, self.com0, self.ext = {}, {}, {}
+        self.mass0, self.com0, self.ext, self.feet = {}, {}, {}, {}
         for k, b in B.items():
             sh = pack.shapes.get(k)
             if sh is not None and len(sh.pos):
                 a = np.array(pack.matrix[k], "f4")
                 q = sh.pos @ a[:3, :3].T + a[:3, 3]
                 lo, hi = q.min(0), q.max(0)
+                self.feet[k] = outline(q, lo, hi)
             else:
                 lo = hi = np.array(pack.matrix[k].translation)
             self.ext[k] = (Vector(lo.tolist()), Vector(hi.tolist()))
@@ -460,6 +476,9 @@ class Car:
         """Corners that touch the ground when it rolls over or digs in."""
         out = []
         for k in self.mass0:
+            if k in self.feet:
+                out += [(k, p) for p in self.feet[k]]
+                continue
             lo, hi = self.ext[k]
             for x in (lo.x, hi.x):
                 for y in (lo.y, hi.y):
@@ -786,6 +805,10 @@ class Car:
         t = min(t, e["power"] / max(1, rpm * math.pi / 30))
         return t * clamp((e["rpm"] * 1.04 - rpm) / (e["rpm"] * .06), 0, 1)
 
+    def shafts(self):
+        """What gearbox and shafts add to the inertia of each driven wheel: a lot in a low gear. Without it a strong engine flips light wheels to and fro."""
+        return .12 * self.engine["inertia"] * self.ratio() ** 2 / max(1, len(self.driven()))
+
     def engine_step(self, h):
         """Turns the engine and returns the torque on each driven wheel."""
         e, D = self.engine, self.driven()
@@ -803,7 +826,7 @@ class Car:
             te -= e["friction"] * 4 * (self.rpm / e["rpm"] - 1) * 10
         if self.rpm < e["idle"]:
             te += (e["idle"] - self.rpm) * e["peak"] / 120
-        stiff = h * (1 / e["inertia"] + i * i / (self.inertia_w * n))         # how strongly one step answers to a clutch torque
+        stiff = h * (1 / e["inertia"] + i * i / ((self.inertia_w + self.shafts()) * n))         # how strongly one step answers to a clutch torque
         sr = wt / max(we, 1)
         tr = 1.0
         if self.locked():
@@ -835,6 +858,7 @@ class Car:
             D, td = self.engine_step(h)
         else:
             D, td = (), 0.0
+        shafts = self.shafts() if D else 0.0
         tr = self.kind == "trailer"
         pedal = self.trailer_brake if tr else self.brake
         hand = self.parked if tr else self.hand
@@ -878,7 +902,7 @@ class Car:
                     N += w.load0 * 22 * (x - self.travel) / max(.02, w.r * .04) + w.c * max(0, xd)
                 w.N = N = clamp(N, 0, w.load0 * 14)
                 n = world.normal(gx, gy)
-            I = self.inertia_w
+            I = self.inertia_w + (shafts if w in D else 0.0)
             tq = td if w in D else 0.0
             if n is not None and w.N > 1:
                 fw = (f - n * f.dot(n)).normalized()
@@ -920,6 +944,12 @@ class Car:
                 k = 1.0 if self.lock else .02 if self.mode != "Low" else .5
                 for w in ws:
                     w.spin += (a - w.spin) * k
+        if self.mode != "Low" and len(axle) > 1:             # between the axles it is the same
+            A = [(ws, sum(w.spin for w in ws) / len(ws)) for ws in axle.values()]
+            a = sum(q for _, q in A) / len(A)
+            for ws, q in A:
+                for w in ws:
+                    w.spin += (a - q) * (.5 if self.lock else .06)
         if self.mode == "Low":                               # the transfer case ties the axles together: one in the air takes nothing from the others
             D = self.driven()
             a = sum(w.spin for w in D) / max(1, len(D))

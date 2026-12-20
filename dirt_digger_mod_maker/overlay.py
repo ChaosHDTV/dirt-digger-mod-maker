@@ -87,6 +87,7 @@ def lines(scene):
         if now.get(part):
             L.append((YELLOW, 3, [p, p + Matrix.Rotation(math.radians(now[part]), 3, ax) @ r]))
         T.append(([p + ax * .78], "%s at %.0f°" % (part.name, abs(now[part])) if now.get(part) else "Hinge %s: %g° to %g°" % (part.name, round(h.ddm.lo, 1), round(h.ddm.hi, 1)), ORANGE, [h]))
+    shut = {r.a: r.closed for r in moving.rams(v)} if now else {}                       # worked out where everything belongs
     for a in v.role("RAM_A"):
         b = a.ddm.partner
         if b is None or "RAM" not in on and not picked(a, b):
@@ -99,7 +100,7 @@ def lines(scene):
             T.append(([p + (q - p) * .3], ("Would physically not work: " if a.ddm.why else "Stopped here, further on ") + bad, RED, [a]))
         if picked(a, b):                                     # both ends can be pulled with the mouse
             T += [([p.copy()], "Lower end: drag me", BLUE, [a]), ([q.copy()], "Rod end: drag me", tint.ROD + (1,), [b])]
-        T.append(([(p + q) / 2], "Cylinder (%s)" % {"tip": "R / F" if scene.ddm.kind != "trailer" else "Page Up / Down", "boom": "I / K", "bucket": "L / J"}.get(a.ddm.lever, a.ddm.lever) if not now else "%.2f m out" % max(0, (p - q).length - a.ddm.closed), BLUE, [a]))
+        T.append(([(p + q) / 2], "Cylinder (%s)" % {"tip": "R / F" if scene.ddm.kind != "trailer" else "Page Up / Down", "boom": "I / K", "bucket": "L / J"}.get(a.ddm.lever, a.ddm.lever) if not now else "%.2f m out" % max(0, (p - q).length - shut.get(a, a.ddm.closed)), BLUE, [a]))
     same, focus = {}, focus_of(v)
     clicked = focus if any(w.select_get() for w in focus) else ()                    # both wheels of it, so every name is there once
     S, lift = moving.springs(v) if "SPRING" in on or any(picked(w) for w in v.wheels()) else ({}, {})

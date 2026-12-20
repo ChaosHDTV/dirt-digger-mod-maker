@@ -14,7 +14,7 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 - **Equipment:** seat, camera, exit point, dump area, tow points, lights, winch, tie-down rings.
 - **Collision** is made automatically, and you can change it.
 - **Playtest in Blender:** drive, load, tip and pull trailers through a quarry, a forest and a test track.
-- **Cut pieces** off a model with a click, keep your own parts on a **shelf**, make a vehicle **longer or shorter**, or make a heavy model **lighter**.
+- **Cut pieces** off a model with a click, keep your own parts in a **collection** (axles, wheels, frames, beds, lamps or your own pieces, with pictures and groups), make a vehicle **longer or shorter**, or make a heavy model **lighter**.
 - **Paint mods** with colours and stickers, and **building blocks**.
 - **Export** a mod zip, checked against the game's limits first.
 
@@ -24,7 +24,7 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 
 You need Blender 5.1 or newer.
 
-1. Download `dirt_digger_mod_maker-1.12.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
+1. Download `dirt_digger_mod_maker-1.13.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
 2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
 3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
 

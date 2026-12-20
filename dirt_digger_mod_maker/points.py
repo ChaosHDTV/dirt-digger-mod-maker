@@ -55,9 +55,12 @@ def model(b, h):
         ring(b, (0, 0, 0), .05, .02, "Dark steel")
         b.cyl((-.32, 0, 0), (-.06, 0, 0), .03, "Dark steel", 16)
     elif k == "JACK":
-        b.box(-.05, .05, -.05, .05, -z * .55, .05, "Dark steel")
-        b.box(-.035, .035, -.035, .035, -z + .02, -z * .5, "Steel")
-        b.box(-.12, .12, -.12, .12, -z, -z + .025, "Dark steel")
+        # drawn folded up: the game stands the trailer on its own invisible leg, a foot on the ground would drag along
+        q = Vehicle(h.users_scene[0] if h.users_scene else bpy.context.scene).one("HITCH")
+        foot = min(-.20, (world_of(q).translation.z if q else z) - .06 - z)
+        b.box(-.05, .05, -.05, .05, foot + .10, .20, "Dark steel")
+        b.box(-.035, .035, -.035, .035, foot + .02, foot + .12, "Steel")
+        b.box(-.12, .12, -.12, .12, foot, foot + .025, "Dark steel")
         b.tube([(0, .05, -.05), (0, .12, -.05), (0, .12, -.16), (0, .17, -.16)], .01, "Steel", 8)
     elif k == "WINCH":                                       # the drum lies across, the rope comes off at the top
         b.cyl((0, -.16, 0), (0, .16, 0), .065, "Dark steel", 24)
@@ -244,13 +247,15 @@ def crowded(v):
     far = lambda p, q: math.hypot(p.x - q.x, p.y - q.y)
     for i, (a, p, o) in enumerate(S):
         for b, q, w in S[i + 1:]:
-            want = .7 if {a, b} == {"coupling", "support leg"} else 1.05
+            want = .7 if {a, b} == {"coupling", "support leg"} else (.6 if v.s.kind == "trailer" else .95) if {a, b} == {"ramps", "tow point"} else 1.15 if {a, b} == {"support leg", "winch"} else 1.05
             if far(p, q) < want:
                 out.append((a, b, far(p, q), want, o, w))
-    for o in v.role("TIE"):
-        for b, q, w in S:
-            if b != "ramps" and far(o.matrix_world.translation, q) < 1:
-                out.append(("tie-down ring", b, far(o.matrix_world.translation, q), 1.0, o, w))
+    R = [v.hinge(o) for o in v.role("MOVING") if o.ddm.ramp and v.hinge(o)]
+    for o in v.role("TIE"):                                  # a ring too near a ramp's hinge took its key too (game test 20 December 2026)
+        t = o.matrix_world.translation
+        for b, q, w in [x for x in S if x[0] != "ramps"] + [("ramps", h.matrix_world.translation, h) for h in R]:
+            if far(t, q) < 1:
+                out.append(("tie-down ring", b, far(t, q), 1.0, o, w))
     return out
 
 

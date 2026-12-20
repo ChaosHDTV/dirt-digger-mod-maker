@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 
 import bpy
+import numpy as np
 from bpy.props import BoolProperty
 
 from . import rules, view
@@ -83,6 +84,10 @@ class Paper:
         p = Props()
         self._add(Leaf("OP", o.get_rna_type().name if text is None else text, icon, idname=idname, props=p, on=depress, ok=o.poll()))
         return p
+
+    def picture(self, path, size=3.2):
+        """A small picture, as many lines high as size says."""
+        self._add(Leaf("PICTURE", "", path=path, size=size))
 
     def menu(self, idname, text=None, icon="NONE"):
         self._add(Leaf("MENU", text or getattr(bpy.types, idname).bl_label, icon, idname=idname))
@@ -238,6 +243,8 @@ class Book:
                 h = 6 * k
             elif n.kind == "LINE":
                 h = 9 * k
+            elif n.kind == "PICTURE":
+                h = U * n.size
             else:
                 h = U * (big if n.kind not in ("LABEL",) else min(big, 1.05))
             n.x, n.y, n.w, n.h, n.y0 = x, top - h, w, h, top
@@ -266,6 +273,9 @@ class Book:
         if n.kind == "row":
             g = (2 if n.align else 5) * k
             fixed = {i: (U * 1.05 if q.kind != "TICK" else 20 * k) for i, q in enumerate(n.kids) if isinstance(q, Leaf) and not q.text and q.kind in ("OP", "TICK")}
+            for i, q in enumerate(n.kids):
+                if isinstance(q, Leaf) and q.kind == "PICTURE":
+                    fixed[i] = U * q.size
             for i, q in enumerate(n.kids):
                 if i in fixed and len(ONLY_ICON.get(q.icon, "")) > 1:
                     fixed[i] = wide(ONLY_ICON[q.icon], self.f) + 14 * k
@@ -376,6 +386,8 @@ class Book:
                     write(x + 2 * k + e, y + h - (i + .9) * g * 1.42, t, g, col)
         elif q.kind == "LINE":
             card(x, y + h / 2, w, 1, EDGE, 0)
+        elif q.kind == "PICTURE":
+            draw_picture(q.path, x, y, w, h)
         elif q.kind == "HEAD":
             card(x, y, w, h, HOT if over else (.15, .165, .20, 1), r)
             self.text("\u25be" if q.on else "\u25b8", x + p, y, p * 1.4, h, f, DIM)
@@ -436,6 +448,71 @@ class Book:
 def _srgb(x):
     from .ui import srgb
     return srgb(x)
+
+
+_tex = {}                                                    # {file: its picture for the graphics card, or False}
+
+
+def _load(path):
+    """Reads a picture for the graphics card. Not while a window is drawn: Blender doesn't allow new images then."""
+    import gpu
+    im = bpy.data.images.load(path, check_existing=False)
+    try:
+        im.colorspace_settings.name = "Non-Color"
+        w, h = im.size
+        px = np.empty(w * h * 4, "f4")
+        im.pixels.foreach_get(px)
+        return gpu.types.GPUTexture((w, h), format="RGBA16F", data=gpu.types.Buffer("FLOAT", w * h * 4, px.tolist()))
+    finally:
+        bpy.data.images.remove(im)
+
+
+_wanted = []
+
+
+def _fetch():
+    """Loads the pictures the menu asked for, then draws the 3D views again."""
+    while _wanted:
+        path = _wanted.pop()
+        try:
+            _tex[path] = _load(path)
+        except Exception:
+            _tex[path] = False
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            if a.type == "VIEW_3D":
+                a.tag_redraw()
+    return None
+
+
+def texture(path):
+    t = _tex.get(path)
+    if t is None:                                            # asked for: loaded right after this drawing
+        if len(_tex) > 200:
+            _tex.clear()
+        if path not in _wanted:
+            _wanted.append(path)
+            if not bpy.app.timers.is_registered(_fetch):
+                bpy.app.timers.register(_fetch, first_interval=.01)
+        return False
+    return t
+
+
+def draw_picture(path, x, y, w, h):
+    """The small picture of a part of the shelf. Without it there is just the frame."""
+    card(x, y, w, h, EDGE, 4 * view.scale())
+    t = texture(path)
+    if not t:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    sh = gpu.shader.from_builtin("IMAGE")
+    e = 2
+    b = batch_for_shader(sh, "TRI_FAN", {"pos": ((x + e, y + e), (x + w - e, y + e), (x + w - e, y + h - e), (x + e, y + h - e)), "texCoord": ((0, 0), (1, 0), (1, 1), (0, 1))})
+    gpu.state.blend_set("ALPHA")
+    sh.bind()
+    sh.uniform_sampler("image", t)
+    b.draw(sh)
 
 
 def fold(t, size, w):

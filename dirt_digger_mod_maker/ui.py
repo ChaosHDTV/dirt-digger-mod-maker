@@ -266,9 +266,9 @@ def build_tools(l, context):
             if all(points.have(sc, *e) for e in E):
                 c.label(text="Everything is there, see step 5")
             places(c, context, E, False)
-        c = fold(l, "ddm_b_shelf", "My parts shelf")
-        if c:
-            shelf.panel(c, context)
+    c = fold(l, "ddm_b_shelf", "My parts shelf")
+    if c:
+        shelf.panel(c, context)
     c = fold(l, "ddm_b_own", "My own model", bool(v.frame))
     if c:
         q = c.column()
