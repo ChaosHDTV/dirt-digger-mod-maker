@@ -2,7 +2,6 @@
 <style>body{font:17px/1.55 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#22262a;background:#faf9f6}img{max-width:100%;border-radius:6px;margin:.6rem 0}h1{font-size:1.9rem}h2{margin-top:2.2rem}table{border-collapse:collapse}td{padding:.25rem .9rem .25rem 0;vertical-align:top}kbd{background:#e6e3da;border-radius:4px;padding:0 .4em;font-family:inherit}.s{display:flex;gap:1.5rem;flex-wrap:wrap;align-items:flex-start}.s>div{flex:1 1 320px}.note{background:#f0ead8;padding:.7rem 1rem;border-radius:6px}</style>
 <h1>Dirt Digger Mod Maker</h1>
 <p>Build trucks, tractors, trailers, paints and building blocks for Dirt Digger inside Blender. No code, no text files.</p>
-<p class="note">An unofficial fan tool. It is not made or supported by the makers of Dirt Digger.</p>
 <h2>Install</h2>
 <ol><li>In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose <b>Install from Disk</b>.</li><li>Pick <b>dirt_digger_mod_maker-1.13.0.zip</b>. Don't unpack it.</li><li>In the 3D view press <kbd>N</kbd>, click the tab <b>Dirt Digger</b> and start a vehicle. From then on the menu is right in the view.</li></ol>
 <h2>The quick way: start with a ready vehicle</h2>
@@ -28,6 +27,10 @@
 <li><b>Dump area</b>: let it fit itself to the bed, or click the floor, the top edge, the rear edge and the front wall on the model.</li></ul>
 <h3>Seat, way out, tow ball, lights and the other places</h3>
 <p>Step 5 lists what your vehicle has. Buttons with a + add what is missing. Click one to open it. <b>Put a ready model here</b> adds a simple model: a seat, a tow ball, a lamp. <b>Use the model I selected</b> takes the piece you modelled and selected. After that the place moves with your model. A linked lamp is copied to the other side, unless it is one bar across the whole width. <b>Let go of its model</b> unties it again. The figure at the way out and the eyes are only there to help you, they don't go into the game.</p>
+<h2>An example: dump truck and trailer</h2>
+<p>A quick example, built from an empty Blender file by clicking only: a three-axle truck with a tipping bed and its own pair of cylinders, and a two-axle tipping trailer. The first cylinder spot could not work and turned red; dragging the lower ends back made it fit. Both were driven fully loaded in the playtest, tipped and exported. Some parts are rough, because it was made fast to show the steps.</p>
+<img src="33_example_hydraulics.jpg" alt="The truck's own cylinders, tipping the bed and the tailgate with the slider">
+<img src="34_example_playtest.jpg" alt="Truck and trailer fully loaded, driving at 24 km/h in the playtest">
 <h2>Your own model</h2>
 <div class="s"><div><ol><li>The front must point along the red X axis. Sizes are in metres.</li><li>Press <b>Use my own model</b>.</li><li>Click the main body, then <b>Frame</b>.</li><li>Select all wheels with Shift, then <b>Wheel</b>. Join twin tyres into one object first.</li><li>Select the dump body, then <b>Tipping bed</b>, or <b>Fixed bed</b> if it should stand still. The flap is the <b>Tailgate</b>.</li><li>Follow the box at the top. It says what is missing and has a button that repairs it.</li></ol></div><img src="panel_top.png" alt="The box at the top of the panel" width="277"></div>
 <img src="2_own_model.jpg" alt="A vehicle made of plain blocks, ready for the game">
@@ -38,7 +41,7 @@
 <img src="29_cut.jpg" alt="A mudguard of a truck lights up under the mouse">
 <h3>Your parts shelf</h3>
 <p>Select what you want to keep: an axle, a single wheel, the frame, a bed, a cab, lamps, a tow point or winch, or a piece of your own like a toolbox. Open <b>My parts shelf</b> in the Add tab and press <b>Keep the selected part</b>. Give it a name and, if you like, your own group. Hinges, cylinders, lamps and collision are kept with it, and it gets a small picture. Open another vehicle and click its name there to put it on. A bed takes the place of the bed, a cab of the cab, a frame gives your frame a new look, a wheel gives the selected axle (or all wheels) a new look in their own size, and your own pieces go on the selected part. Rename, Move and Search keep a big collection tidy. Check afterwards that it fits and drive it in the playtest. The parts are files in Documents, Dirt Digger Mod Maker, Parts.</p>
-<img src="30_shelf.jpg" alt="The shelf in the menu with a mudguard and a bed">
+<img src="30_shelf.jpg" alt="The parts shelf: a toolbox of your own in the group My extras, with its picture, put on a trailer">
 <h3>Longer or shorter</h3>
 <p>In step 2 open <b>Longer or shorter</b>, choose the whole vehicle or only the bed, and type a length or use the buttons. Axles, hinges, cylinders, the dump area, collision and tie-down rings move along. Tanks, boxes, wheels and the cab keep their size.</p>
 <p>Shorter only goes as far as there is free room. If it stops early, a tank or box is in the way: cut it out, delete it or move it, then try again. Vehicles that bend in the middle can't be changed this way.</p>

@@ -20,6 +20,10 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 
 ![Tipping into the crusher in the playtest](docs/14_crusher.jpg)
 
+**A quick example**, built from an empty file by clicking only: a dump truck with its own cylinders and a tipping trailer, loaded and driven in the playtest. See [the guide](docs/GUIDE.md#an-example-dump-truck-and-trailer).
+
+![Truck and trailer fully loaded in the playtest](docs/34_example_playtest.jpg)
+
 ## Install
 
 You need Blender 5.1 or newer.
@@ -28,7 +32,7 @@ You need Blender 5.1 or newer.
 2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
 3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
 
-The guide with pictures is in `docs/index.html`. Download the project and open that file in your browser.
+**[Read the guide with pictures](docs/GUIDE.md)**: every step from the first vehicle to the export, the playtest keys, paint mods and building blocks. The same guide as a web page is `docs/index.html` in the download.
 
 ## Good to know
 
