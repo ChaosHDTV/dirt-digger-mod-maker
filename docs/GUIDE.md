@@ -33,7 +33,7 @@ The add-on is a beta and the playtest is an approximation: always try your mod i
 ## Install
 
 1. In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose **Install from Disk**.
-2. Pick **dirt_digger_mod_maker-1.13.0.zip**. Don't unpack it.
+2. Pick **dirt_digger_mod_maker-1.13.1.zip**. Don't unpack it.
 3. In the 3D view press <kbd>N</kbd>, click the tab **Dirt Digger** and start a vehicle. From then on the menu is right in the view.
 
 ## The quick way: start with a ready vehicle

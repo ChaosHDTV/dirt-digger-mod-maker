@@ -28,7 +28,7 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 
 You need Blender 5.1 or newer.
 
-1. Download `dirt_digger_mod_maker-1.13.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
+1. Download `dirt_digger_mod_maker-1.13.1.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
 2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
 3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
 

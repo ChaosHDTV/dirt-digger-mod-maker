@@ -262,7 +262,7 @@ class DDM_Object(bpy.types.PropertyGroup):
     off: FloatProperty()
     # steering wheel
     column: FloatVectorProperty(size=3)                      # the way its column points towards the driver, in the object's own space
-    away: BoolProperty(name="Turn it the other way", description="The wheel's zero point faces away from the driver. In game 0.5.5 this is what turned the right way in a test. Change it if yours turns wrong in the game", default=True, update=touch)
+    away: BoolProperty(name="Turn it the other way", description="Turns the wheel's zero point round, so it faces away from the driver. Only for a steering wheel that turns the wrong way in the game", default=False, update=touch)
     # ramp
     ramp: BoolProperty(name="Loading ramp", description="The game folds it down and up by itself: on foot, press Use behind it. It needs no cylinder", default=False, update=touch)
     ramp_speed: FloatProperty(name="Degrees per second", default=24, min=3, max=90, precision=0, step=100, update=touch)

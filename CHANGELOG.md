@@ -1,5 +1,10 @@
 # Changes
 
+## 1.13.1 (beta)
+
+- Steering wheels are made the modding kit's way again, with their up along the column towards the driver. Game 0.5.6 turns them correctly; the turned-round workaround for 0.5.5 is no longer the default.
+- "Steering wheel turns the other way" is still there for a wheel that turns wrong. A finished mod you open keeps its steering wheel as it was built.
+
 ## 1.13.0 (beta)
 
 - My parts shelf is now a collection. Keep frames, single wheels, lamps, tow points and winches, and your own pieces (a toolbox, a bull bar, a part from another file), as well as axles, beds and cabs.

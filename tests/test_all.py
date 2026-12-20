@@ -1561,6 +1561,16 @@ def t_gear():
     w.ddm.away = not w.ddm.away
     two = build.compile_scene(sc).matrix[q["steering_wheel"]["body"]].to_3x3() @ Vector((0, 0, 1))
     ok("turning it the other way flips its column", one.dot(two) < -.99, (one, two))
+    from dirt_digger_mod_maker.model import column
+    ok("by default it is the kit's way, up the column towards the driver", one.dot(column(w)[1]) > .99, (one, column(w)[1]))
+    for turned in (True, False):                             # an opened mod keeps its steering wheel as it was built
+        w.ddm.away = turned
+        f = os.path.join(boot.OUT, "steer_%d.zip" % turned)
+        bpy.ops.ddm.export(filepath=f, check_existing=False)
+        bpy.ops.ddm.open_mod(filepath=f)
+        o = Vehicle(bpy.context.scene).one("STEERWHEEL")
+        ok("opened again, it stays turned %s" % ("round" if turned else "the kit's way"), o is not None and o.ddm.away == turned, o and o.ddm.away)
+        bpy.context.window.scene = sc
     c = w.copy()
     sc.collection.objects.link(c)
     bpy.context.view_layer.update()
