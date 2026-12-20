@@ -1,0 +1,138 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Dirt Digger Mod Maker: short guide</title>
+<style>body{font:17px/1.55 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#22262a;background:#faf9f6}img{max-width:100%;border-radius:6px;margin:.6rem 0}h1{font-size:1.9rem}h2{margin-top:2.2rem}table{border-collapse:collapse}td{padding:.25rem .9rem .25rem 0;vertical-align:top}kbd{background:#e6e3da;border-radius:4px;padding:0 .4em;font-family:inherit}.s{display:flex;gap:1.5rem;flex-wrap:wrap;align-items:flex-start}.s>div{flex:1 1 320px}.note{background:#f0ead8;padding:.7rem 1rem;border-radius:6px}</style>
+<h1>Dirt Digger Mod Maker</h1>
+<p>Build trucks, tractors, trailers, paints and building blocks for Dirt Digger inside Blender. No code, no text files.</p>
+<p class="note">An unofficial fan tool. It is not made or supported by the makers of Dirt Digger.</p>
+<h2>Install</h2>
+<ol><li>In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose <b>Install from Disk</b>.</li><li>Pick <b>dirt_digger_mod_maker-1.12.0.zip</b>. Don't unpack it.</li><li>In the 3D view press <kbd>N</kbd>, click the tab <b>Dirt Digger</b> and start a vehicle. From then on the menu is right in the view.</li></ol>
+<h2>The quick way: start with a ready vehicle</h2>
+<p>Press <b>Start with a ready vehicle</b>, choose a type, colours, axles and bed size. It can be driven and exported at once. Change anything you like: it is ordinary Blender geometry.</p>
+<img src="1_start.jpg" alt="A ready tipper truck with its hinges, cylinder and wheels marked">
+<p>Orange is a hinge and how far it turns. Blue is a hydraulic cylinder. Green cylinders are driven wheels, grey ones just roll. Yellow is the middle of the weight.</p>
+<p>The nine big buttons at the bottom of the view are the steps, the same as at the top of the panel. Every step shows only the markings it needs, step 1 shows all. <b>Show / hide names and lines</b> opens a row of switches for each kind, and every step remembers your choice. <b>As usual</b> undoes it.</p>
+<h2>The menu</h2>
+<img src="11_menu.jpg" alt="The menu at the left of the view, with the wheels step open">
+<table><tr><td><b>The first tab</b></td><td>has the name of the step you are in and holds its settings</td></tr><tr><td><b>Selected</b></td><td>only what belongs to the part you clicked</td></tr><tr><td><b>Add</b></td><td>new wheels, beds, hinges, cylinders, lights and other equipment</td></tr><tr><td><b>Settings</b></td><td>menu width, text size, left or right, what is shown on the model</td></tr></table>
+<p><b>Make the menu wider</b>: click the double arrow at the top of the menu. Each click goes one size up, then back to normal. Or pull the small grip at the menu's edge to any width.</p>
+<p>The menu on the side changes your vehicle. The sliders at the bottom only try things out: steer, push the springs, tip the bed. <b>Put everything back</b> ends that.</p>
+<p>Lines with a small triangle open and shut. Of the axles and the equipment only the one you picked is open. Pull a number sideways to change it, or click it to type. Scroll with the mouse wheel. The small arrows at the top fold the menu away. You can click every label on the model, too: it selects that part and opens its settings.</p>
+<p>You prefer Blender's own sidebar? Turn off <b>Menu in the view</b> in Settings, under More.</p>
+<h2>Build from scratch</h2>
+<p>Press <b>Build from scratch</b>. You get a frame. Then open <b>Add</b>.</p>
+<img src="13_build.jpg" alt="A bare frame, with everything you can add in the menu on the left">
+<ul><li><b>Ready pieces</b>: wheels with an axle, tipping bed, fixed bed, flat deck, cab, box and tube. Type the sizes while you add them. It is all ordinary geometry you can change.</li>
+<li><b>Rig my wheel</b>: model one wheel, select it, press the button. It is turned the right way, put on the ground and copied to the other side, and to more axles if you want.</li>
+<li><b>Cylinder, click both ends</b>: click one spot on the frame and one on the moving part. The tube, the rod and the brackets are modelled for you. <b>Same, a pair</b> makes one on each side.</li>
+<li><b>Click where it turns</b> puts the hinge there. <b>Model the hinge for me</b> adds the brackets and the pin.</li>
+<li>Brackets and hinges follow when you move something. To shape one by hand, press <b>Let me change the model myself</b>. From then on it stays as you leave it.</li>
+<li><b>Dump area</b>: let it fit itself to the bed, or click the floor, the top edge, the rear edge and the front wall on the model.</li></ul>
+<h3>Seat, way out, tow ball, lights and the other places</h3>
+<p>Step 5 lists what your vehicle has. Buttons with a + add what is missing. Click one to open it. <b>Put a ready model here</b> adds a simple model: a seat, a tow ball, a lamp. <b>Use the model I selected</b> takes the piece you modelled and selected. After that the place moves with your model. A linked lamp is copied to the other side, unless it is one bar across the whole width. <b>Let go of its model</b> unties it again. The figure at the way out and the eyes are only there to help you, they don't go into the game.</p>
+<h2>Your own model</h2>
+<div class="s"><div><ol><li>The front must point along the red X axis. Sizes are in metres.</li><li>Press <b>Use my own model</b>.</li><li>Click the main body, then <b>Frame</b>.</li><li>Select all wheels with Shift, then <b>Wheel</b>. Join twin tyres into one object first.</li><li>Select the dump body, then <b>Tipping bed</b>, or <b>Fixed bed</b> if it should stand still. The flap is the <b>Tailgate</b>.</li><li>Follow the box at the top. It says what is missing and has a button that repairs it.</li></ol></div><img src="panel_top.png" alt="The box at the top of the panel" width="277"></div>
+<img src="2_own_model.jpg" alt="A vehicle made of plain blocks, ready for the game">
+<h2>Take pieces off, keep them, change the size</h2>
+<h3>Click a piece, make it a part</h3>
+<p>Step 2, <b>Click pieces on the model</b>. Whatever the mouse is on lights up: a mudguard, a tank, a lamp guard. Click it, click more if you like, then press <kbd>Enter</kbd> or <b>Cut out</b>. Small things that sit on a piece, like bolts, come along. <kbd>+</kbd> also takes what touches it, <kbd>-</kbd> goes back one step, <kbd>Esc</kbd> stops.</p>
+<p>The pieces are an object of their own now. Move it, make it a moving part with a hinge, hang it on an axle, or use <b>Delete it</b> and <b>Put it back</b>. A model that is one single skin, like a scan, has no pieces to click.</p>
+<img src="29_cut.jpg" alt="A mudguard of a truck lights up under the mouse">
+<h3>Your parts shelf</h3>
+<p>Select a bed, cab, axle, crane or cut out piece, open <b>My parts shelf</b> in the Add tab and press <b>Keep the selected part</b>. Hinges, cylinders, lamps and collision are kept with it. Open another vehicle and click its name there to put it on. A bed takes the place of the bed that is there, a cab the place of the cab. Check afterwards that it fits and drive it in the playtest. The parts are files in Documents, Dirt Digger Mod Maker, Parts.</p>
+<img src="30_shelf.jpg" alt="The shelf in the menu with a mudguard and a bed">
+<h3>Longer or shorter</h3>
+<p>In step 2 open <b>Longer or shorter</b>, choose the whole vehicle or only the bed, and type a length or use the buttons. Axles, hinges, cylinders, the dump area, collision and tie-down rings move along. Tanks, boxes, wheels and the cab keep their size.</p>
+<p>Shorter only goes as far as there is free room. If it stops early, a tank or box is in the way: cut it out, delete it or move it, then try again. Vehicles that bend in the middle can't be changed this way.</p>
+<img src="31_long.jpg" alt="A truck made one metre longer">
+<h3>Make it lighter</h3>
+<p>The game takes 300,000 triangles. In step 9 open <b>Make it lighter</b>, choose how much to keep and press the button. Pieces nobody can see go first, then small and round things get simpler. No surface moves more than 8 mm, so it may keep more than you asked for. A big truck takes about half a minute. <b>Before</b> and <b>After</b> show the difference, <b>Put the old model back</b> undoes it.</p>
+<img src="32_light.jpg" alt="The menu with Before and After, and the truck">
+<h2>Hydraulics and moving parts</h2>
+<div class="s"><div><p>A bed, tailgate or moving part gets its hinge by itself. Select the hinge and move it with <kbd>G</kbd>, or change the angles in step 3.</p><p>A cylinder has two round ends. Move them where you want them, the tube and rod follow. The panel shows how much it pushes and how much it must push. With <b>Work out the size</b> on, it is always strong enough for a heaped load.</p><p>In step 3 you can <b>move it right on the model</b>: pull the big slider of the bed at the bottom of the view, and the cylinder, the tailgate and the numbers follow. Step 4 does the same for the steering and the springs, to see if a wheel touches anything. This is only to look at. Everything goes back by itself before it is checked, saved or exported.</p></div><img src="panel_hinges.png" alt="Step 3 with a cylinder" width="277"></div>
+<img src="3_movement.jpg" alt="The bed moved with the slider">
+<h3>Fixed or tipping bed</h3>
+<p>A fixed bed has no hinge and no cylinder. It is part of the frame and still holds dirt. Switch with <b>Fixed</b> and <b>Tips</b> in step 3, or after a click on the bed. <b>Tips</b> adds the hinge and a cylinder for you, <b>Fixed</b> takes them away and keeps the tailgate shut.</p>
+<img src="28_fixed.jpg" alt="A truck with a fixed bed and tie-down rings along both sides">
+<p>A fixed bed and a flat deck bring their <b>tie-down rings</b> along, in rows on both sides. Choose how many when you add them, 0 means none. For a bed of your own press <b>Add tie-down rings</b>.</p>
+<h3>Parts block each other</h3>
+<p>If a hook holds the tailgate, the tailgate stays shut until the hook has turned away. The spot that blocks is marked red. The slider, the playtest and the check at the top all use this, so you notice before you are in the game. Two parts that share a hinge may overlap, like in the game. The switch <b>Parts block each other</b> in step 3, under Options, turns it off.</p>
+<img src="12_blocked.jpg" alt="The tailgate can't open, the hook is marked red">
+<h3>Cylinders that fit themselves</h3>
+<p>Click a cylinder's name. Its two ends then say <b>drag me</b>: pull them where you want them. Tube, rod and brackets go along at once, the length and the stroke are worked out again, and the twin on the other side moves too. This also works while the bed is up.</p>
+<img src="16_cylinder.jpg" alt="The lower end of the hoist was pulled forward, the cylinder fits itself">
+<p>In step 3 the tube of every cylinder is tinted blue and its rod orange. The tint shows only where you can really see the part. To see it through other parts too, open <b>Show / hide names and lines</b> at the bottom and click <b>Colour through other parts</b>.</p>
+<ul><li><b>Cylinder fits itself when I move its ends</b> (step 3, under Options) switches this off. Then only the points move. <b>Fit the model to the points now</b> does it once.</li>
+<li><b>Lower end</b> and <b>Rod end</b>, under <b>Look and brackets</b>: choose how each end is held, with a turning pin, a ball joint, or fixed. In the game a cylinder nearly always swings, so use <b>fixed</b> only when the other end moves in a straight line. The check warns you if it doesn't fit.</li>
+<li>Sizes: the tube, the rod, and bracket and pin for each end.</li>
+<li>If the cylinder slides out further than one tube and one rod can reach, it becomes a telescope by itself: the rod gets stages, and the tube runs on below its pin. <b>Stages</b> sets how many. The game moves one tube and one rod, so all stages come out together.</li>
+<li>An end stops where the cylinder couldn't work any more, and a red text says why. Switch <b>Only places where it can work</b> off to put it anywhere. What can't work is then drawn red and is an error in the check, with a button that moves it to the nearest good place.</li>
+<li>Opened a finished mod? Its own tube and rod are stretched to fit. <b>Model this cylinder new</b> swaps them for new ones with all the sizes. A bracket that is part of the frame's or bed's model stays where it was: take it away by hand.</li></ul>
+<img src="17_mounts.jpg" alt="Turning pin, ball joint and fixed">
+<img src="18_telescope.jpg" alt="A telescope that was modelled by itself">
+<img src="19_red.jpg" alt="A cylinder that can't work is red and says why">
+<h2>Wheels</h2>
+<p>What counts as the wheel is tinted green on the model itself. An axle, a spring or a fender that is joined to it stays plain, because it does not count for the size. The axle you picked is tinted stronger, and thin lines round it show the tyre the game rolls on, with its radius and width. Press <b>Set up all wheels for me</b> in step 4 and all wheels are measured from your model. If an axle or fender is joined to the wheel, only the tyre counts.</p>
+<img src="7_wheels.jpg" alt="A truck with a green cylinder on each of its eight wheels">
+<p>The size follows when you change the wheel. To type your own numbers, click the wheel and take the tick off <b>Size from the model</b>. An opened mod keeps its numbers until you press the button.</p>
+<img src="8_tyre.jpg" alt="The front wheels. What counts as the wheel is tinted green">
+<h2>Axles</h2>
+<p>Step 4 has one line for every axle. Click it to open its settings: whether the engine drives it <b>Never</b>, only <b>In 4WD</b> or <b>Always</b>, and whether its wheels steer. <b>Copy axle</b> adds the same one once more, <b>Delete axle</b> takes it away.</p>
+<p>If a wheel is crooked or off its middle it would wobble in the game. The axle then says <b>crooked!</b> and by how much, and <b>Straighten</b> puts it right. The white arrow shows which way the wheel rolls, and <b>Spin the wheels</b> turns them so you can see it.</p>
+<p><b>Tilts over bumps</b> lets the whole axle tip when one wheel climbs over something. <b>Tilt the axles</b> shows it, so you see whether a tyre hits the fender.</p>
+<img src="22_rock.jpg" alt="The front axle tipped by 10 degrees">
+<h2>Steering wheel</h2>
+<p>Select the steering wheel and press <b>Steering wheel</b> in step 2, or take the ready one under Add. It turns with the front wheels. The green line is the column it turns on. If it turns the wrong way round, use <b>Steering wheel turns the other way</b> in step 4, under Steering.</p>
+<img src="21_steering.jpg" alt="A steering wheel with the green line of its column">
+<h2>Suspension</h2>
+<p><b>Move a whole axle.</b> Click an axle in step 4. <b>Move it with the mouse</b> slides it along the vehicle with its wheels, beam and springs. <b>Place (m)</b> does the same with a number. If the beam and springs are still part of the frame's mesh, the add-on takes them out first. <b>Copy axle</b> and <b>Delete axle</b> take all its parts along too.</p>
+<p>The parts that go along are tinted yellow. To add another one, such as a mudguard, pick the axle first, then click the part on the model and press <b>Add</b>. The same button takes a part out again. Only parts that are objects of their own can be added.</p>
+<p>In step 4 the axle you picked shows the room its springs have. Click another axle to see that one. An axle whose spring is too soft is marked red. The orange dashed ring is the tyre pushed right up, the blue one is the tyre hanging. White is where it stands now. Yellow is how far the full load sinks it, and it turns red when the spring hits its stop. Click a wheel to read the numbers.</p>
+<img src="9_springs.jpg" alt="A wheel with its highest and lowest position and the numbers">
+<p>Open <b>Springs and load</b>: <b>Wheels move up and down</b> is the room they have, <b>Sinks when full</b> or the two <b>softness</b> sliders are how far the springs give, <b>Damping</b> stops the bouncing. <b>Springs</b> at the bottom moves the wheels up and down so you see if they touch anything.</p>
+<p>The dump area is shown as a green see-through box in step 5 and whenever it is selected. <b>See-through boxes</b> leaves only its edges.</p>
+<img src="20_dump.jpg" alt="The dump area as a green box">
+<h2>Glass, mirrors, chrome and wear</h2>
+<p>Step 6 asks under <b>Surface</b> what a colour is in the game: paint, glass, mirror, chrome, rubber or lamp glass. You can also choose how much it wears and gets dirty. The game reads this from the colour's name, and the add-on writes the name for you.</p>
+<h2>Loading ramps, winch and tie-down rings</h2>
+<p>Under <b>Add</b>, <b>Loading ramps</b> adds a pair that reaches the ground. In the playtest press <kbd>U</kbd>, in the game you press Use at the ramps. If a ramp would end in the air or in the ground, the check says so and repairs it.</p>
+<img src="23_ramps.jpg" alt="A trailer with two loading ramps, one half way down">
+<p>In step 5 you add a <b>Winch</b>, and <b>Tie-down rings</b> in rows along both sides. The game wants 4 to 16 rings. Places where you press Use need about a metre between them, or they take the key from each other. The check finds that and gives them room.</p>
+<img src="24_winch.jpg" alt="A winch, rings and the support leg on a flat trailer">
+<p class="note">Winch and chains can't be tried in the Blender playtest. Please try them in the game.</p>
+<h2>Collision</h2>
+<p>Step 7 shows what the game can bump into, as coloured see-through boxes. Each part has its own colour. Turn off <b>See-through boxes</b> to see only the edges.</p>
+<img src="10_solid.jpg" alt="The collision blocks of the bed and the chassis">
+<h2>Playtest</h2>
+<p>You drive on a whole work site: a yard, a quarry, a haul road with a bridge, a forest track with mud and a ford, a mountain road with hairpins, and a crusher. The small map shows where you are.</p>
+<img src="4_playtest.jpg" alt="Loading under the silo in the quarry">
+<ol><li><b>Quarry</b>: stop with the bed under the silo. It fills by itself, also a trailer.</li><li>Haul the load over the bridge and through the yard.</li><li><b>Crusher</b>: back up the ramp until the rubber bumper stops you, and tip. It counts the tonnes and the trips.</li></ol>
+<img src="14_crusher.jpg" alt="Tipping into the hopper of the crusher">
+<p><b>Forest track</b>, <b>Ford</b> and <b>Mountain road</b> show how your vehicle does off the road. Mud, gravel, concrete and water grip differently. Trees, walls and pillars stop you.</p>
+<img src="15_forest.jpg" alt="On the forest track">
+<p>The playtest starts in the plain <b>Solid</b> view. Under <b>Picture</b> in the menu you can switch to <b>Rendered</b>, with sun, sky and shadows. The first time, the view can stay grey for up to half a minute.</p>
+<table><tr><td><kbd>W S A D</kbd></td><td>drive, or the arrow keys</td></tr><tr><td><kbd>Space</kbd></td><td>hand brake</td></tr><tr><td><kbd>B</kbd></td><td>hold it: dirt falls into the chosen bed, marked with &gt;</td></tr><tr><td><kbd>V</kbd></td><td>choose another bed to load</td></tr><tr><td><kbd>R</kbd> <kbd>F</kbd></td><td>hold: tip up, down</td></tr><tr><td><kbd>I K</kbd> <kbd>L J</kbd></td><td>other moving parts</td></tr><tr><td><kbd>H</kbd></td><td>hook a trailer on or off</td></tr><tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>tip the trailers, press again to stop</td></tr><tr><td><kbd>X</kbd></td><td>differential lock on or off</td></tr><tr><td><kbd>Z</kbd> <kbd>N</kbd> <kbd>U</kbd></td><td>tailgate lock, steering with all wheels or only the front or sideways, loading ramps</td></tr><tr><td><kbd>G</kbd> <kbd>C</kbd></td><td>four-wheel drive and low range. Camera: behind, driver, at the wheels, standing still</td></tr><tr><td><kbd>1</kbd> to <kbd>9</kbd></td><td>the stations of the track, also as buttons in the panel</td></tr><tr><td><kbd>Backspace</kbd> <kbd>Esc</kbd></td><td>back on the wheels, end</td></tr></table>
+<p>The menu beside it has <b>Empty</b>, <b>Half</b> and <b>Full</b> for every vehicle, so you can load only the trailer or only the truck.</p>
+<p>Nine test stations lie beside the yard: yard, bumps, slope 15 %, axle twister, holes and kerb, steep ramp 25 %, side slope, tipping edge, slalom. The bars at the bottom show how far every spring is pushed, and turn red when one hits its end. The text at the top tells you when the nose, the belly or the tail touches the ground.</p>
+<img src="5_bumps.jpg" alt="The camera at the wheels on the axle twister, with the bars of the springs">
+<p class="note">The playtest is an approximation. It uses your vehicle's real numbers for weight, springs, engine, brakes and hydraulics, but the game has its own physics. Always try the finished mod in the game.</p>
+<h2>Several vehicles together</h2>
+<div class="s"><div><p>In step 8 press <b>Add a truck or trailer</b>. You can take vehicles that are open in this Blender, your finished mod zips (several with Ctrl) or ready ones. Opening another mod keeps the first one: each has its own scene, at the top right of the window.</p><p>Trailers are hooked on in the order of the list. Use the arrow to change it. The tick, or a click on the name at the bottom of the view, leaves one at home without taking it off the list.</p><p>A second trailer needs a tow point at the tail of the first one. Add it in step 5. The modding guide allows this, but try it in the game before you count on it.</p></div><img src="panel_track.png" alt="The list of vehicles in step 8" width="277"></div>
+<img src="6_trailer.jpg" alt="Two trucks and two trailers in the yard. The text says why one trailer is not hooked on">
+<p><kbd>Tab</kbd> switches to the next truck. <kbd>H</kbd> takes the last trailer off, or hooks on one that is close. <kbd>1</kbd> tidies up the yard. Vehicles pass through each other in the playtest. In the game they collide.</p>
+<h2>Export</h2>
+<p>When nothing red is left, press <b>Export the mod zip</b>. <b>Put it into my game</b> writes it into the Mods folder instead, after asking you. Start the game again, it reads mods only at the start.</p>
+<h2>Change a finished mod</h2>
+<p><b>Open a mod zip</b> opens trucks, tractors, trailers, paint mods and building blocks. Tracked machines and attachments can't be opened. Only share changed mods that are yours, or with permission.</p>
+<h2>Paint mods: colours and stickers</h2>
+<p>A paint mod gives a vehicle new colours, and stickers on its paint. Open the vehicle and press <b>Paint mod for this vehicle</b> in step 1, or <b>New paint mod</b> on the first page. The vehicle itself stays as it is.</p>
+<img src="25_paint.jpg" alt="A blue truck with stickers on it">
+<ol><li><b>Paints</b>: choose the body and trim colour, how rough and how metallic. One mod holds up to 16 paints. Choose which machines get it.</li><li><b>Stickers</b>: take a ready stripe, type a text or number, or press <b>My own picture</b>. Then move it over the vehicle with the mouse and click. Ctrl and the mouse wheel change the size.</li><li><b>Export</b>, as with a vehicle.</li></ol>
+<p>A paint holds four stickers. One on both sides counts as two. The game prints only on painted parts. Big pictures are made smaller by themselves. Use only your own drawings, no real brands.</p>
+<p class="note">The game decides by itself what is body and what is trim, so the colours in Blender are a close guess. If the paint doesn't show up in the game, open the console there and type <b>gp.mods.paint 1</b>.</p>
+<h2>Building blocks</h2>
+<p>Press <b>New building blocks</b> on the first page. Add a block, wall, barrier, ramp, bridge, fence, post or steps, and change the sizes. The weight follows from size and material. One mod holds up to 64 pieces.</p>
+<img src="26_pieces.jpg" alt="A barrier, steps and a ramp with their sizes and weights">
+<p><b>Selected model is a piece</b> turns anything you modelled into a building block. Its base and its collision are found by themselves, so an arch stays open underneath. Step 3 shows the collision. Press <b>Change them myself</b> if you want to shape it by hand.</p>
+<img src="27_hulls.jpg" alt="The collision of the steps as orange see-through blocks">
+<p class="note">If the pieces don't show up in the game, open the console there and type <b>gp.mods.blocks 1</b>.</p>
+<h2>What the game doesn't do yet (version 0.5.5)</h2>
+<p>A mirror is only shiny, it shows no picture of what is behind. A fifth wheel is not possible. Extra levers 1 and 2 have no known key.</p></html>

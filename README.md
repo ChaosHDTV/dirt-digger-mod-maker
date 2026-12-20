@@ -1,0 +1,67 @@
+# Dirt Digger Mod Maker
+
+Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender. No code, no text files.
+
+> **Unofficial fan tool.** Not made or supported by the makers of Dirt Digger. This is a beta: keep a copy of your work and always try your mod in the game.
+
+![A truck in Blender with the add-on's menu](docs/11_menu.jpg)
+
+## What it does
+
+- **Start with a ready vehicle**, build one from single pieces, use your own model, or open a finished mod zip.
+- **Hydraulics:** hinges, cylinders that model and size themselves, tailgates, cranes, loading ramps. What can't work turns red and says why.
+- **Wheels and axles:** found and measured by themselves, with steering, drive, springs and tilting axles you can try on the model.
+- **Equipment:** seat, camera, exit point, dump area, tow points, lights, winch, tie-down rings.
+- **Collision** is made automatically, and you can change it.
+- **Playtest in Blender:** drive, load, tip and pull trailers through a quarry, a forest and a test track.
+- **Cut pieces** off a model with a click, keep your own parts on a **shelf**, make a vehicle **longer or shorter**, or make a heavy model **lighter**.
+- **Paint mods** with colours and stickers, and **building blocks**.
+- **Export** a mod zip, checked against the game's limits first.
+
+![Tipping into the crusher in the playtest](docs/14_crusher.jpg)
+
+## Install
+
+You need Blender 5.1 or newer.
+
+1. Download `dirt_digger_mod_maker-1.12.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
+2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
+3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
+
+The guide with pictures is in `docs/index.html`. Download the project and open that file in your browser.
+
+## Good to know
+
+- Made for game version 0.5.5 and modding kit 6. A game update can change what is allowed.
+- The playtest is an approximation. The game has its own physics.
+- Vehicles that bend in the middle can't be made longer or shorter.
+- A model that is one single skin, like a scan, has no pieces to click.
+- Only open and share mods that are yours, or that you are allowed to change.
+
+## Found a problem?
+
+Open an issue and say what you clicked, what happened, and which Blender version you use. A picture helps. Only attach a mod if it is yours.
+
+## For developers
+
+Build the zip:
+
+```
+blender --factory-startup --command extension build --source-dir dirt_digger_mod_maker --output-dir .
+```
+
+Run a test that needs nothing else:
+
+```
+blender -b --factory-startup --python-exit-code 1 -P tests/test_all.py -- physics
+```
+
+These parts of `test_all.py` run on their own: `physics`, `pull`, `stage`, `make`, `fixes`, `import`. All others, and the `t_*.py` tests, need files that are not in this repository: finished vehicle mods (folder in `DDM_MODS`), the official modding kit's `tools/check_pack.py` and an extra rule checker called `check_game.py` (folder in `DDM_PROJECT`). Without them those tests fail.
+
+The limits of the game are in `dirt_digger_mod_maker/rules.py`.
+
+## Licence
+
+[GPL 3.0 or later](LICENSE). You may use, change and share the add-on. If you share a changed version, it has to stay under the same licence, with its source.
+
+The mods you make with it are yours. Dirt Digger and its name belong to their owners.

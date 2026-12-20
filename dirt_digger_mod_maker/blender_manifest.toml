@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "dirt_digger_mod_maker"
+version = "1.12.0"
+name = "Dirt Digger Mod Maker"
+tagline = "Vehicles, paints and building blocks for Dirt Digger"
+maintainer = "Dirt Digger Mod Maker"
+type = "add-on"
+tags = ["Import-Export", "Rigging", "Game Engine"]
+blender_version_min = "5.1.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Writes your finished mod zip and reads mod zips you open"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", ".*"]

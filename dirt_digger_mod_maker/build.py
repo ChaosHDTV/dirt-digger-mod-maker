@@ -1,0 +1,857 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Turns the vehicle in the scene into what the game reads: one merged mesh per part, collision blocks, places, spec sheet, manifest, zip."""
+import base64
+import io
+import json
+import math
+import os
+import re
+import tempfile
+import zipfile
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+from . import glb, moving, rules
+from .model import AX, Vehicle, apply, column, extra, middle, safe, v_owner, wheel_centre
+
+SWAP = Matrix(((0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (0, 0, 0, 1)))           # x forward, y left, z up  ->  the file's axes
+SWAP3 = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], "f4")
+
+
+# ---------------------------------------------------------------- colours
+def bsdf(mat):
+    if mat is None or mat.node_tree is None:
+        return None
+    return next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+
+
+def colour(mat):
+    """(name, rgb, metallic, roughness, has a picture) of a material, as the game will see it."""
+    if mat is None:
+        return "Plain grey", (.5, .5, .5), 0.0, .6, False
+    b = bsdf(mat)
+    if b is None:
+        return mat.name, tuple(mat.diffuse_color[:3]), mat.metallic, mat.roughness, False
+    c = b.inputs["Base Color"]
+    rgb, pic = tuple(c.default_value[:3]), c.is_linked
+    v = tuple(mat.diffuse_color[:3])
+    if pic or (all(abs(x - .8) < 1e-3 for x in rgb) and any(abs(x - .8) > 1e-3 for x in v)):
+        rgb = v
+    return mat.name, rgb, b.inputs["Metallic"].default_value, b.inputs["Roughness"].default_value, pic
+
+
+def make_material(name, rgb, metallic=None, rough=None):
+    m = bpy.data.materials.get(name)
+    if m is not None and all(abs(a - b) < 2e-3 for a, b in zip(colour(m)[1], rgb)):
+        return m
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    if metallic is None:
+        metallic = {"Steel": .8, "Chrome": 1.0, "Dark steel": .5, "Silver": .3}.get(name, 0.0)
+    k = rules.finish(name)[0]
+    if metallic is None and k in ("MIRROR", "CHROME"):
+        metallic = 1.0 if k == "CHROME" else .99
+    if rough is None and k in ("MIRROR", "GLASS", "LENS", "CHROME", "RUBBER"):
+        rough = {"MIRROR": .02, "GLASS": .05, "LENS": .15, "CHROME": .12, "RUBBER": .9}[k]
+    if rough is None:
+        rough = {"Chrome": .12, "Rubber": .9, "Wood": .8, "Steel": .4, "Seat": .85}.get(name, .45)
+    b = bsdf(m)
+    if b is not None:
+        b.inputs["Base Color"].default_value = (*rgb, 1)
+        b.inputs["Metallic"].default_value, b.inputs["Roughness"].default_value = metallic, rough
+    m.diffuse_color, m.metallic, m.roughness = (*rgb, .38 if k == "GLASS" else 1), metallic, rough
+    if k == "GLASS" and b is not None:                       # see-through here too, like in the game
+        b.inputs["Alpha"].default_value = .38
+        if hasattr(m, "surface_render_method"):
+            m.surface_render_method = "BLENDED"
+    return m
+
+
+# ---------------------------------------------------------------- shapes
+class Shape:
+    """Triangles of one part in its own space: pos (n,3), nor (n,3), tri (m,3), mat (m,) index into colours."""
+    def __init__(self):
+        self.pos, self.nor, self.tri, self.mat, self.colours = [], [], [], [], []
+        self.n = 0
+
+    def add(self, pos, nor, tri, mat, colours):
+        remap = []
+        for c in colours:
+            key = tuple(c[:4])
+            if key not in self.colours:
+                self.colours.append(key)
+            remap.append(self.colours.index(key))
+        self.pos.append(pos)
+        self.nor.append(nor)
+        self.tri.append(tri + self.n)
+        self.mat.append(np.array(remap, "i4")[np.clip(mat, 0, len(remap) - 1)])
+        self.n += len(pos)
+
+    def done(self):
+        if self.pos:
+            self.pos, self.nor, self.tri, self.mat = (np.concatenate(x) for x in (self.pos, self.nor, self.tri, self.mat))
+        else:
+            self.pos, self.nor, self.tri, self.mat = np.zeros((0, 3), "f4"), np.zeros((0, 3), "f4"), np.zeros((0, 3), "i8"), np.zeros(0, "i4")
+        used = sorted(set(self.mat.tolist()))
+        self.colours = [self.colours[i] for i in used]
+        self.mat = np.searchsorted(np.array(used or [0]), self.mat)
+        return self
+
+    def squeeze(self, most=rules.MAX_COLOURS):
+        """Merges the two nearest colours until there are few enough."""
+        while len(self.colours) > most:
+            n = len(self.colours)
+            _, i, j = min((sum((a - b) ** 2 for a, b in zip(self.colours[i][1], self.colours[j][1])) + (9 if rules.finish(self.colours[i][0])[0] != rules.finish(self.colours[j][0])[0] else 0), i, j) for i in range(n) for j in range(i + 1, n))
+            if (self.mat == i).sum() < (self.mat == j).sum():
+                i, j = j, i
+            self.mat[self.mat == j] = i
+            self.mat[self.mat > j] -= 1
+            del self.colours[j]
+        return self
+
+
+def read_object(o, dg, to_local, shape):
+    e = o.evaluated_get(dg)
+    try:
+        m = e.to_mesh()
+    except RuntimeError:
+        return
+    if m is None or not len(m.polygons):
+        e.to_mesh_clear()
+        return
+    m.calc_loop_triangles()
+    nl, nt = len(m.loops), len(m.loop_triangles)
+    co = np.empty(len(m.vertices) * 3, "f4")
+    m.vertices.foreach_get("co", co)
+    vi = np.empty(nl, "i4")
+    m.loops.foreach_get("vertex_index", vi)
+    no = np.empty(nl * 3, "f4")
+    m.corner_normals.foreach_get("vector", no)
+    tl, tm = np.empty(nt * 3, "i4"), np.empty(nt, "i4")
+    m.loop_triangles.foreach_get("loops", tl)
+    m.loop_triangles.foreach_get("material_index", tm)
+    cols = [colour(s.material) for s in o.material_slots] or [colour(None)]
+    e.to_mesh_clear()
+    M = to_local @ o.matrix_world
+    co = apply(M, co.reshape(-1, 3))
+    N = np.array(M.to_3x3().inverted_safe().transposed(), "f4")
+    no = no.reshape(-1, 3) @ N.T
+    no /= np.maximum(np.linalg.norm(no, axis=1, keepdims=True), 1e-9)
+    tri = tl.reshape(-1, 3)
+    if M.to_3x3().determinant() < 0:
+        tri = tri[:, ::-1]
+    # corners that share place and normal become one point
+    key = np.concatenate([np.round(no * 200).astype("i4"), vi[:, None]], 1)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    shape.add(co[vi[first]], no[first], inv[tri].astype("i8"), tm, cols)
+
+
+def part_matrix(v, o):
+    """Where a part's own zero point lies: the hinge for parts that turn, the hub for wheels, the ground for the frame."""
+    if o is v.frame:
+        return Matrix.Identity(4)
+    h = v.hinge(o)
+    if h is not None:
+        return Matrix.Translation(h.matrix_world.translation)
+    q = o.matrix_world.to_3x3()
+    q = q.to_quaternion().to_matrix().to_4x4() if q.determinant() > 0 else Matrix.Identity(4)
+    if o.ddm.role == "STEERWHEEL":                           # its own up runs along the column
+        c, n = column(o)
+        n = -n if o.ddm.away else n
+        return Matrix.Translation(c) @ (q.to_3x3() @ Vector((0, 0, 1))).rotation_difference(n).to_matrix().to_4x4() @ q
+    if o.ddm.role == "WHEEL":
+        return Matrix.Translation(wheel_centre(o)) @ q
+    return Matrix.Translation(o.matrix_world.translation) @ q
+
+
+# ---------------------------------------------------------------- collision
+def hull(pts, most=32):
+    """Convex block (points, triangles) round some points, kept simple: only the outermost points in a set of directions."""
+    pts = np.asarray(pts, "f4")
+    if len(pts) > most:
+        d = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if (x, y, z) != (0, 0, 0)], "f4")
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        pts = pts[sorted(set((pts @ d.T).argmax(0).tolist()))]
+    ext = pts.max(0) - pts.min(0)
+    if len(pts) < 4 or ext.min() < .004:                     # flat: give it some body
+        c, e = (pts.max(0) + pts.min(0)) / 2, np.maximum(ext, .02) / 2
+        pts = np.array([c + e * np.array(s) for s in ((x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1))], "f4")
+    bm = bmesh.new()
+    for p in pts:
+        bm.verts.new(p)
+    r = bmesh.ops.convex_hull(bm, input=bm.verts[:])
+    inner = {g for g in r["geom_interior"] + r["geom_unused"] if isinstance(g, bmesh.types.BMVert)}
+    if inner:
+        bmesh.ops.delete(bm, geom=list(inner), context="VERTS")
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.verts.index_update()
+    P = np.array([tuple(x.co) for x in bm.verts], "f4")
+    T = np.array([[x.index for x in f.verts] for f in bm.faces], "i8").reshape(-1, 3)
+    bm.free()
+    return P, T
+
+
+def block(x0, x1, y0, y1, z0, z1):
+    return np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], "f4")
+
+
+def auto_blocks(v, o):
+    """World-space point sets, one per solid block, for a part without shapes of its own."""
+    P = v.points(o)
+    if not len(P):
+        return []
+    b = v.load_box()
+    cut = None
+    if b and b[4] is o:                                      # a bed: floor, walls and front as separate blocks, so dirt and buckets fit in
+        (x0, y, z0), l, w, h = b[0], b[1], b[2], b[3]
+        x1, y0, y1 = x0 + l, y - w / 2, y + w / 2
+        t = .06
+        if o is v.frame:                                     # a fixed bed: its blocks, and slices of everything else
+            Q = v.points(v.bed()) if v.bed() is not o else P
+            T = v.corners(o)
+            inside = (T[:, :, 0].min(1) > x0 - .15) & (T[:, :, 0].max(1) < x1 + .15) & (T[:, :, 2].min(1) > z0 - .25)
+            cut, P = T[~inside], Q if v.bed() is not o or not inside.any() else T[inside].reshape(-1, 3)
+        lo, hi = P.min(0), P.max(0)
+        ya, yb, xb = min(lo[1], y0 - t), max(hi[1], y1 + t), max(hi[0], x1 + t)
+        low = max(lo[2], z0 - .25)
+        out = [block(x0, xb, ya, yb, low, z0)]
+        for a, c in ((ya, y0), (y1, yb)):
+            out.append(block(x0, xb, a, c, z0 - .05, z0 + h))
+        out.append(block(x1, xb, ya, yb, z0 - .05, z0 + h))
+        if cut is None or not len(cut):
+            return out
+        P = cut.reshape(-1, 3)
+    if o is v.frame and (len(P) > 60 or cut is not None):    # the frame: slices from back to front
+        lo, hi = P[:, 0].min(), P[:, 0].max()
+        n = max(1, min(10, int(round((hi - lo) / .8))))
+        e = np.linspace(lo, hi, n + 1)
+        if cut is None:
+            out = []
+        else:                                                # no slice may reach from beside the bed into it
+            e = np.array(sorted({float(lo), float(hi)} | {x for x in (x0, xb) if lo + .05 < x < hi - .05} | {float(x) for x in e[1:-1] if min(abs(x - x0), abs(x - xb)) > .3}))
+        T = v.corners(o) if cut is None else cut                                     # whole triangles, so long beams with points only at their ends count in every slice
+        for a, c in zip(e, e[1:]):
+            S = T[(T[:, :, 0].max(1) > a + .01) & (T[:, :, 0].min(1) < c - .01)]
+            if not len(S):
+                continue
+            S = S.reshape(-1, 3).copy()
+            S[:, 0] = np.clip(S[:, 0], a, c)
+            if cut is not None and a < xb - .01 and c > x0 + .01:
+                S[:, 2] = np.minimum(S[:, 2], z0 - .01)
+            out.append(S)
+        return out
+    return [P]
+
+
+def own_shapes(v, o):
+    return [x for x in v.role("SHAPE") if v_owner(v, x) is o and x.type == "MESH" and len(x.data.vertices)]
+
+
+def shapes_for(v, o, inv):
+    """[(points, triangles)] in the part's own space."""
+    if o.ddm.collision == "MANUAL":
+        sets = []
+        for x in own_shapes(v, o):
+            a = np.empty(len(x.data.vertices) * 3, "f4")
+            x.data.vertices.foreach_get("co", a)
+            sets.append(apply(inv @ x.matrix_world, a.reshape(-1, 3)))
+        if sets:
+            return [hull(s, 64) for s in sets]
+    return [hull(apply(inv, s)) for s in auto_blocks(v, o)]
+
+
+# ---------------------------------------------------------------- drawing of cylinders
+def ram_plan(v, a):
+    """(tube matrix, rod matrix, tube length, thickness) of a drawn cylinder, or None."""
+    r = v.ram(a)
+    if not r.ok or (r.B - r.A).length < .05:
+        return None
+    d = r.B - r.A
+    L = d.length
+    x = d / L
+    y = r.hinge.matrix_world.to_3x3() @ AX[r.hinge.ddm.axis]
+    y = y.normalized()
+    y = y - x * y.dot(x)
+    if y.length > .2:                                        # the pins of its ends lie like the hinge
+        y.normalize()
+        q = Matrix((x, y, x.cross(y))).transposed().to_4x4()
+    else:
+        q = d.to_track_quat("X", "Z").to_matrix().to_4x4()
+    from . import reach
+    tube, rod, tail, shown = reach.plan(r)
+    n = reach.stages(a.ddm, r.closed, r.stroke)
+    return r, Matrix.Translation(r.A) @ q, Matrix.Translation(r.B) @ q, [tube, tail, 0, 1], [rod, 0, shown, n]
+
+
+def draw_rams(scene, live=False, force=False):
+    """Keeps tubes, rods and brackets in step with their ends. Called while you work and before every export. live: in the middle of a drag, so nothing is added or taken away."""
+    from . import follow
+    from .shapes import attach, world_of
+    moving.rest(scene)
+    changed, away = follow.run(scene, force, live), set()    # away: only the points were moved, these models stay where they are
+    v = Vehicle(scene)
+    if not scene.ddm.ram_follow and not force:
+        away = {a for a in v.role("RAM_A") if follow.pending(v.ram(a))}
+    want = {}
+    for a in v.by.get("RAM_A", []):
+        if not a.ddm.draw_ram or a.ddm.own_tube or a.ddm.own_rod:
+            continue
+        s = ram_plan(v, a)
+        if s is not None:
+            want[(a, "Tube")] = (s[1], s[0].from_part, s[3], a.ddm.tube_r)
+            want[(a, "Rod")] = (s[2], s[0].to_part, s[4], a.ddm.tube_r)
+    have = {}
+    for o in v.by.get("RAMMESH", []):
+        k = (o.ddm.partner, o.ddm.made)
+        if k in want and k not in have:
+            have[k] = o
+        elif not live:
+            bpy.data.objects.remove(o, do_unlink=True)
+    for (a, kind), (M, part, size, t) in want.items():
+        o = have.get((a, kind))
+        if o is None and live:
+            continue
+        if a in away and o is not None:
+            size = list(o.data.get("ddm_size", size))
+        e = (a if kind == "Tube" else a.ddm.partner).ddm
+        key = "%.4f %.4f %.4f %d %.4f %.4f %s %.2f %.2f" % (*size, t, a.ddm.rod_r, e.mount, e.mount_size, e.pin_size)
+        base = ram_name(v, a)
+        if o is None:
+            o = bpy.data.objects.new("%s_%s" % (base, kind), bpy.data.meshes.new("%s_%s" % (base, kind)))
+            scene.collection.objects.link(o)
+            o.ddm.role, o.ddm.partner, o.ddm.made = "RAMMESH", a, kind
+            o.hide_select = True
+        if o.data.get("ddm_key") != key:
+            _ram_mesh(o.data, kind, size, t, a.ddm.rod_r, e)
+            o.data["ddm_key"], o.data["ddm_size"] = key, [float(x) for x in size]
+            changed = True
+        W = world_of(o)
+        if a in away and o.parent is part:
+            continue
+        if o.parent is not part or max(abs(x - y) for p, q in zip(W, M) for x, y in zip(p, q)) > 1e-4:
+            attach(o, part, M)
+            changed = True
+    from . import make, points
+    if make.fit(scene, live, away):
+        changed = True
+    from . import reach
+    reach.look(scene)
+    if live:
+        return changed
+    points.sync(scene)
+    return changed
+
+
+def _ram_mesh(me, kind, size, t, rod, e):
+    """size: length, how far the tube runs on below its pin, how much of the rod shows when it is out, stages. e: the settings of the end it hangs on."""
+    from .shapes import Builder
+    b = Builder("tmp")
+    d = 1 if kind == "Tube" else -1
+    long, tail, shown, n = size
+    n = int(n)
+    if d > 0:
+        b.cyl((-tail, 0, 0), (long, 0, 0), t, "Dark grey", 24)
+        b.cyl((long - max(.05, t * .5), 0, 0), (long + .02, 0, 0), t * 1.12, "Dark steel", 24)
+        if tail:                                             # the band with its two stubs, and the bottom
+            b.cyl((-t * .6, 0, 0), (t * .6, 0, 0), t * 1.14, "Dark steel", 24)
+            b.cyl((-tail - .02, 0, 0), (-tail + max(.04, t * .4), 0, 0), t * 1.08, "Dark steel", 24)
+            b.write(me)
+            return
+    else:                                                    # thin at its pin, every next stage thicker, the last one fills the tube
+        thin = rod if n < 2 else min(rod, t * (.88 - .11 * (n - 1)))
+        R = [thin + (t * .88 - thin) * k / (n - 1) for k in range(n)] if n > 1 else [rod]
+        at = [shown * k / n for k in range(n)] + [long]
+        for k, r in enumerate(R):
+            b.cyl((-at[k], 0, 0), (-at[k + 1], 0, 0), r, "Chrome", 24)
+            if k:
+                w = min(.05, (at[k + 1] - at[k]) * .3)
+                b.cyl((-at[k] + w * .3, 0, 0), (-at[k] - w, 0, 0), min(r * 1.05, t * .96), "Dark steel", 24)
+    if e.mount == "FIXED":
+        R = t * 1.55 * e.mount_size
+        b.cyl((-d * .02, 0, 0), (d * .28 * t, 0, 0), R, "Dark steel", 24)
+        for k in range(8):
+            a = math.pi * (k + .5) / 4
+            y, z = R * .82 * math.cos(a), R * .82 * math.sin(a)
+            b.cyl((d * .26 * t, y, z), (d * .42 * t, y, z), .13 * t, "Steel", 6)
+    elif e.mount == "BALL":
+        b.ball((0, 0, 0), t * .92 * e.pin_size, "Steel")
+    else:
+        b.cyl((0, -t * .8, 0), (0, t * .8, 0), t * max(.85, .58 * e.pin_size), "Dark steel", 20)
+    b.write(me)
+
+
+# ---------------------------------------------------------------- the pack
+class Pack:
+    """The finished vehicle in memory."""
+    def __init__(self):
+        self.sheet, self.manifest, self.shapes, self.blocks, self.matrix, self.places, self.parent = {}, {}, {}, {}, {}, {}, {}
+        self.object, self.names, self.v = {}, {}, None
+
+
+def place_name(v, o, prefix):
+    n = v.tag(o)
+    return n if n.startswith(prefix) else prefix + n
+
+
+def ram_name(v, a):
+    return extra(a).get("name") or re.sub(r"_A(_\d+)?$", r"\1", v.tag(a).removeprefix("CYL_"))
+
+
+def rnd(x, k=3):
+    return round(float(x), k)
+
+
+def compile_scene(scene, meshes=True, squeeze=True):
+    moving.rest(scene)
+    v = Vehicle(scene)
+    s = v.s
+    if v.frame is None:
+        raise ValueError("There is no frame yet")
+    p = Pack()
+    p.v = v
+    src = json.loads(s.source) if s.source else {}
+    names = p.names
+    for o in v.parts():
+        names[o] = v.tag(o)
+    dg = None
+    if meshes:
+        dg = v.depsgraph()
+    bodies, inst = {}, {}
+    for o, n in names.items():
+        M = part_matrix(v, o)
+        p.object[n], p.matrix[n] = o, M
+        p.parent[n] = names.get(v.parent_part(o))
+        phys = v.physics(o)
+        bodies[n] = dict({"mass_kg": round(o.ddm.mass, 1), "parent": p.parent[n]} if phys else {"parent": p.parent[n], "drawn": True})
+        if o.ddm.role != "WHEEL":
+            bodies[n].update(extra(o))
+        if meshes:
+            inv = M.inverted()
+            det = v.details(o)
+            key = None
+            if o.ddm.role == "WHEEL" and len(det) == 1 and not o.modifiers and det[0] is o:      # equal wheels share one mesh
+                key = (o.data, tuple(round(x, 4) for row in (inv @ o.matrix_world) for x in row), tuple(q.material for q in o.material_slots))
+            if key is not None and key in inst:
+                p.shapes[n] = inst[key]
+            else:
+                sh = Shape()
+                for q in det:
+                    read_object(q, dg, inv, sh)
+                sh.done()
+                if squeeze:
+                    sh.squeeze()
+                p.shapes[n] = sh
+                if key is not None:
+                    inst[key] = sh
+            if phys:
+                p.blocks[n] = shapes_for(v, o, inv)
+
+    def place(o, name, part, M=None):
+        p.places[name] = (part, (M if M is not None else o.matrix_world).copy())
+    root = names[v.frame]
+
+    sheet = {"sheet": 1, "id": s.mod_id, "name": s.name.strip(), "kind": s.kind, "shelf": s.shelf, "price": s.price, "mesh": "meshes/%s.glb" % s.mod_id}
+    if s.kind == "wheeled":
+        sheet.update(fuel_tank_l=round(s.fuel_tank), controls=src.get("controls", "pickup"))
+    sheet["machine"] = machine(v, src)
+    sheet["bodies"] = bodies
+
+    # hinges
+    pins, pin_name = {}, {}
+    for o in v.parts():
+        h = v.hinge(o)
+        if h is None or not v.physics(o) or o is v.frame:
+            continue
+        n = place_name(v, h, "PIN_")
+        pin_name[o] = n
+        place(h, n, names[v_owner(v, h) or v.frame])
+        x = extra(h)
+        if o.ddm.ramp:
+            x["motor"] = dict(x.get("motor") or {}, **ramp_motor(v, o, h, x.get("motor") or {}))
+        elif (x.get("motor") or {}).get("lever") == "ramps":
+            del x["motor"]
+        pins[n] = dict({"parent": p.parent[names[o]], "child": names[o], "axis": h.ddm.axis, "limits_deg": [rnd(h.ddm.lo, 2), rnd(h.ddm.hi, 2)], "start_deg": rnd(h.ddm.start, 2)}, **x)
+    sheet["pins"] = pins
+    ramps = [n for o, n in pin_name.items() if o.ddm.ramp]
+    if ramps:
+        sheet["ramps"] = {"pins": sorted(ramps), "lever": pins[ramps[0]]["motor"]["lever"]}
+    sw = v.one("STEERWHEEL")
+    if sw is not None and s.kind == "wheeled":
+        sheet["steering_wheel"] = {"body": names[sw], "turns": rnd(s.wheel_turns, 2)}
+
+    # cylinders
+    cyl, most = {}, 0.0
+    for r in v.rams():
+        if not r.ok:
+            continue
+        a, b = r.a, r.b
+        base = ram_name(v, a)
+        n1, n2 = place_name(v, a, "CYL_"), place_name(v, b, "CYL_")
+        place(a, n1, names[r.from_part])
+        place(b, n2, names[r.to_part])
+        x = extra(a)
+        c = {"from": n1, "to": n2}
+        tube = a.ddm.own_tube or next((o for o in v.role("RAMMESH") if o.ddm.partner is a and o.ddm.made == "Tube"), None)
+        rod = a.ddm.own_rod or next((o for o in v.role("RAMMESH") if o.ddm.partner is a and o.ddm.made == "Rod"), None)
+        if tube in names and a.ddm.mount != "FIXED":         # without a moving tube in the sheet it stands still on its part
+            c["barrel"] = names[tube]
+        if rod in names and b.ddm.mount != "FIXED":
+            c["rod_mesh"] = names[rod]
+        c.update(bore=rnd(r.bore, 4), rod=rnd(r.rod, 4), closed=rnd(r.closed, 4), stroke=rnd(r.stroke, 4), lever=x.pop("lever", None) or a.ddm.lever)
+        if r.reverse:
+            c["reverse"] = True
+        if r.pair:
+            c["pair"] = x.pop("pair", r.pair)
+        x.pop("pair", None)
+        x.pop("name", None)
+        if a.ddm.auto_size or "spool_flow" in x:
+            c["spool_flow"] = r.flow
+            x.pop("spool_flow", None)
+            most += r.flow
+        c.update(x)
+        cyl[base] = c
+    sheet["cylinders"] = cyl
+    motors = [q["motor"] for q in pins.values() if q.get("motor")]
+    most += sum(q.get("flow_m3s", 0) for q in motors)
+    if cyl or motors:
+        sheet["system_pressure"] = round(s.pressure * 1e5)
+        keep = src.get("pump_flow") and not any(a.ddm.auto_size for a in v.role("RAM_A"))
+        sheet["pump_flow"] = src["pump_flow"] if keep else round(min(rules.MAX_PUMP, max(.0045, most * 4)), 5)
+
+    # wheels
+    wl = []
+    for w in v.wheels():
+        n = place_name(v, w, "WHL_")
+        x = extra(w)
+        n = x.pop("node", n)
+        part = v.parent_part(w) or v.frame
+        place(w, n, names[part], Matrix.Translation(wheel_centre(w)))
+        e = {"node": n, "axle": "front" if v.is_front(w) else "rear"}
+        if s.kind == "wheeled":
+            e["steer"] = w.ddm.steer
+            if w.ddm.drive != "NO":
+                e["driven"] = True if w.ddm.drive == "YES" else "4wd"
+        e.update(radius=rnd(w.ddm.radius), width=rnd(w.ddm.width))
+        if w.ddm.rock > .01:
+            e["oscillate_deg"] = rnd(w.ddm.rock, 1)
+        e["mesh"] = names[w]
+        if part is not v.frame:
+            e["frame"] = names[part]
+        e.update(x)
+        wl.append(e)
+    sheet["wheels"] = wl
+
+    # places
+    def spot(o, prefix):
+        n = place_name(v, o, prefix)
+        place(o, n, names.get(v_owner(v, o), root))
+        return n
+    if s.kind == "wheeled":
+        se = {k: spot(v.one(role), pre) for role, k, pre in (("SEAT", "node", "SEAT"), ("CAM", "camera", "CAM_"), ("EXIT", "exit", "EXIT_")) if v.one(role)}
+        if se:
+            sheet["seat"] = se
+    elif v.one("HITCH"):
+        h = v.one("HITCH")
+        sheet["hitch"] = {"node": spot(h, "HITCH_"), "type": h.ddm.hitch}
+        j = v.one("JACK")
+        if j:
+            sheet["hitch"].update(jack=spot(j, "JACK_"), jack_m=extra(j).get("jack_m", rnd(min(1.5, max(0, j.matrix_world.translation.z)), 2)))
+            if j.ddm.jack_travel > .001:
+                sheet["hitch"]["jack_travel_m"] = rnd(j.ddm.jack_travel, 2)
+    w = v.one("WINCH")
+    if w:
+        sheet["winch"] = {"node": spot(w, "WINCH_"), "pull_kn": rnd(w.ddm.winch_kn, 1), "rope_m": rnd(w.ddm.winch_rope, 1), "speed_mps": rnd(w.ddm.winch_speed, 2)}
+    if v.role("TIE"):
+        sheet["tiedowns"] = {"rings": [spot(o, "TIE_") for o in v.role("TIE")]}
+    lamps = [{"node": spot(o, "LAMP_"), "kind": o.ddm.lamp} for o in v.role("LAMP")]
+    if lamps:
+        sheet["lamps"] = lamps
+    for o in v.role("OTHER"):
+        place(o, v.tag(o), names.get(v_owner(v, o), root))
+    if v.one("TOW"):
+        sheet["tow"] = {"node": spot(v.one("TOW"), "TOW_"), "type": v.one("TOW").ddm.tow}
+
+    # bed
+    b = v.load_box()
+    if b and b[4] is not None:
+        box = v.one("LOAD")
+        n = place_name(v, box, "BED_")
+        place(box, n, names[b[4]], Matrix.Translation(b[0]))
+        bed = {"node": n, "body": names[b[4]], "length": rnd(b[1]), "width": rnd(b[2]), "height": rnd(b[3]), "tail_lip": rnd(min(box.ddm.tail_lip, b[3]))}
+        if b[4] in pin_name:
+            lv = next((c["lever"] for c in cyl.values() if names[b[4]] in (p.places[c["to"]][0], p.places[c["from"]][0]) and c["lever"] != "bucket"), None) or \
+                next((c["lever"] for c in cyl.values() if names[b[4]] in (p.places[c["to"]][0], p.places[c["from"]][0])), "tip")
+            lim = v.hinge(b[4]).ddm
+            mx = max(abs(lim.lo), abs(lim.hi))
+            bed["tip"] = {"pin": pin_name[b[4]], "lever": lv, "max_deg": rnd(min(60, max(5, mx)), 1), "tail_open_deg": rnd(min(box.ddm.tail_open, max(1, mx)), 1)}
+        g = next((o for o in v.role("GATE") if o.ddm.gate == "GAME" and v.parent_part(o) is b[4]), None)
+        if g:
+            bed["tailgate"] = {"body": names[g], "max_deg": rnd(g.ddm.gate_max, 0)}
+        sheet["bed"] = bed
+    if s.kind == "wheeled":
+        d = rules.DRIVES.get(s.drive)
+        sheet["sound"] = src.get("sound") or {"engine": "pickup", "pitch": d["pitch"] if d else 1.0}
+    for k, x in src.items():                                 # whatever an opened mod had that this panel doesn't know
+        if k not in sheet and k not in ("pins", "cylinders", "lamps", "tow", "bed", "hitch", "seat", "system_pressure", "pump_flow", "fuel_tank_l", "controls", "sound",
+                                           "steering_wheel", "ramps", "winch", "tiedowns"):
+            sheet[k] = x
+    p.sheet = sheet
+
+    old = json.loads(s.manifest) if s.manifest else {}
+    man = {"format": 2, "id": s.mod_id, "name": s.name.strip(), "version": s.version}
+    if s.author.strip():
+        man["author"] = s.author.strip()
+    man.update(description=s.text.strip(), types=["machine"], needs=old.get("needs", []))
+    for k in ("conflicts", "game_min", "game_max", "dependencies"):
+        if k in old:
+            man[k] = old[k]
+    p.manifest = man
+    return p
+
+
+def ramp_need(v, o, h):
+    """Nm the ramp's own weight pulls at its hinge when it lies flat."""
+    p = h.matrix_world.translation
+    return sum(q.ddm.mass * 9.81 * (middle(q) - p).length for q in v.parts() if v.physics(q) and (q is o or o in list(q.parent.children_recursive if q.parent else ()) and v.parent_part(q) is o))
+
+
+def ramp_motor(v, o, h, old):
+    """The motor the game folds a ramp with."""
+    nm = o.ddm.ramp_nm or max(1500, math.ceil(ramp_need(v, o, h) * 3 / 500) * 500)
+    flow = old.get("flow_m3s") or max(.0001, round(nm * math.radians(o.ddm.ramp_speed) / 8e6, 5))
+    return {"lever": old.get("lever", "ramps"), "deg_per_s": rnd(o.ddm.ramp_speed, 1), "torque_nm": rnd(nm, 0), "flow_m3s": flow}
+
+
+def machine(v, src):
+    """The "machine" numbers of the spec sheet."""
+    s, ws = v.s, v.wheels()
+    old = src.get("machine", {})
+    f, r = v.front_back()
+    sf, sr, bf, br = v.ride()
+    com = v.com()
+    m = {"mass": rnd(v.mass(), 1)}
+    if v.one("COM") or "com" in old or not old:
+        m["com"] = [rnd(com.x), rnd(com.y), rnd(com.z)]
+    rad = max([w.ddm.radius for w in ws] or [.5])
+    if ws:
+        fw = [w for w in ws if v.is_front(w)] or ws
+        c = v.com_all()
+        m.update(wheel_radius=rnd(fw[0].ddm.radius), tyre_width=rnd(fw[0].ddm.width), wheelbase=rnd(max(.1, f - r)), track=rnd(2 * sum(abs(wheel_centre(w).y) for w in fw) / len(fw)),
+                 front_share=.5 if s.kind == "trailer" else rnd(min(.9, max(.1, (c.x - r) / max(.1, f - r))), 2))
+    m["brake_nm"] = {"front": rnd(bf, 0), "rear": rnd(br, 0)}
+    m["park_brake_nm"] = rnd(max(bf, br), 0)
+    m["suspension"] = {"static_front": rnd(sf), "static_rear": rnd(sr), "damping": rnd(s.damping, 2), "travel": rnd(s.travel), "tyre_deflection": rnd(rad * .038), "wheel_inertia": rnd(max(1.5, 22 * (rad / .53) ** 2.7), 1)}
+    d = rules.DRIVES.get(s.drive)
+    if s.kind == "trailer":
+        m["drag_area"] = 4
+    else:
+        if d:
+            k = s.torque / d["nm"]
+            final = d["rpm"] * .75 * math.pi / 30 * rad / (s.top_speed / 3.6) / d["gears"][-1]      # top gear reaches the top speed at three quarters of the engine's speed
+            m.update(engine={"power_w": rnd(s.power_kw * 1000, 0), "peak_torque_nm": rnd(s.torque, 0), "peak_rpm": list(d["peak"]), "max_rpm": d["rpm"], "idle_rpm": d["idle"], "friction_nm": rnd(d["friction"] * k, 0), "inertia": rnd(d["inertia"] * max(.5, k), 2)},
+                     gears=list(d["gears"]), reverse=d["reverse"], final_drive=rnd(min(60, max(1, final)), 2), low_range=d["low"],
+                     converter=dict(zip(("stall_rpm", "stall_ratio", "coupling_sr", "lockup_kmh"), d["conv"])), drag_area=d["drag"])
+        m.update(road_speed_limit_kmh=rnd(s.top_speed, 0), max_steer_deg=rnd(s.max_steer, 1), steer_ratio=rnd(s.steer_ratio, 1))
+    if not s.auto_ride:                                      # an opened mod keeps its own numbers where the panel has no field for them
+        for k in ("park_brake_nm", "front_share", "drag_area", "wheelbase", "track", "wheel_radius", "tyre_width"):
+            if k in old:
+                m[k] = old[k]
+        for k in ("tyre_deflection", "wheel_inertia"):
+            if k in old.get("suspension", {}):
+                m["suspension"][k] = old["suspension"][k]
+    for k, x in old.items():
+        if k not in m:
+            m[k] = x
+    if s.drive == "OWN" and isinstance(m.get("engine"), dict):
+        e = dict(m["engine"])
+        e["power_w" if "power_w" in e or "power" not in e else "power"] = rnd(s.power_kw * 1000, 0)
+        if "peak_torque_nm" in e:
+            e["peak_torque_nm"] = rnd(s.torque, 0)
+        m["engine"] = e
+    return m
+
+
+# ---------------------------------------------------------------- file
+def glb_bytes(p):
+    w = glb.Writer()
+    node, shared = {}, {}
+
+    def local(M, parent):
+        L = (p.matrix[parent].inverted() @ M) if parent else M
+        t, q, _ = (SWAP @ L @ SWAP.inverted()).decompose()
+        return tuple(t), (q.x, q.y, q.z, q.w)
+    for n, sh in p.shapes.items():
+        par = p.parent[n]
+        if id(sh) not in shared:
+            prims = []
+            for i, (name, rgb, met, ro) in enumerate(sh.colours):
+                tri = sh.tri[sh.mat == i]
+                use, inv = np.unique(tri, return_inverse=True)
+                prims.append((w.material(name, rgb, met, ro), sh.pos[use] @ SWAP3.T, sh.nor[use] @ SWAP3.T, inv.reshape(-1, 3)))
+            shared[id(sh)] = w.mesh(n, prims) if any(len(x[3]) for x in prims) else None
+        t, q = local(p.matrix[n], par)
+        node[n] = w.node(n, node.get(par), t, q, shared[id(sh)])
+    for n, blocks in p.blocks.items():
+        for k, (P, T) in enumerate(blocks[:rules.MAX_SHAPES]):
+            name = "UCX_%s_%02d" % (n, k + 1)
+            w.node(name, node[n], mesh=w.mesh(name, [(None, P @ SWAP3.T, None, T)]))
+    for n, (part, M) in p.places.items():
+        t, q = local(M, part)
+        w.node(n, node.get(part), t, q)
+    return w.data()
+
+
+def to_object(name, sh, M=None):
+    """A plain Blender object of a finished part, as the game would show it."""
+    me = bpy.data.meshes.new(name)
+    n, t = len(sh.pos), len(sh.tri)
+    for c in sh.colours:
+        me.materials.append(make_material(*c))
+    if t:
+        me.vertices.add(n)
+        me.vertices.foreach_set("co", np.asarray(sh.pos, "f4").reshape(-1))
+        me.loops.add(t * 3)
+        me.loops.foreach_set("vertex_index", np.asarray(sh.tri, "i4").reshape(-1))
+        me.polygons.add(t)
+        me.polygons.foreach_set("loop_start", np.arange(t, dtype="i4") * 3)
+        me.polygons.foreach_set("material_index", np.asarray(sh.mat, "i4"))
+        me.polygons.foreach_set("use_smooth", np.ones(t, dtype=bool))
+        me.update(calc_edges=True)
+        me.normals_split_custom_set_from_vertices(np.asarray(sh.nor, "f4").tolist())
+    o = bpy.data.objects.new(name, me)
+    if M is not None:
+        o.matrix_world = M
+    return o
+
+
+def picture(p, size=(1024, 512), models=()):
+    """preview.png: the vehicle from the front left. Uses a small scene of its own, yours isn't touched."""
+    sc = bpy.data.scenes.new("DDM picture")
+    folder = tempfile.mkdtemp(prefix="ddm_")
+    path = os.path.join(folder, "preview.png")
+    made = []
+
+    def add(o):
+        sc.collection.objects.link(o)
+        made.append(o)
+        return o
+    try:
+        lo, hi, cloud = np.full(3, 1e9), np.full(3, -1e9), []
+        for o in models:                                     # shown as they are, with the pictures on them
+            q = o.copy()
+            q.data = o.data.copy()
+            add(q)
+            c = np.empty(len(o.data.vertices) * 3, "f4")
+            o.data.vertices.foreach_get("co", c)
+            c = apply(o.matrix_world, c.reshape(-1, 3))
+            cloud.append(c)
+            lo, hi = np.minimum(lo, c.min(0)), np.maximum(hi, c.max(0))
+        for n, sh in p.shapes.items() if p else ():
+            add(to_object(n, sh, p.matrix[n]))
+            if len(sh.pos):
+                q = apply(p.matrix[n], sh.pos)
+                cloud.append(q)
+                lo, hi = np.minimum(lo, q.min(0)), np.maximum(hi, q.max(0))
+        lo, hi = Vector(lo.tolist()), Vector(hi.tolist())
+        mid, r = (lo + hi) / 2, max((hi - lo).length / 2, .1)
+        g = r * 12
+        me = bpy.data.meshes.new("DDM ground")
+        me.from_pydata([(mid.x + x * g, mid.y + y * g, min(0, lo.z) - .004) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [], [(0, 1, 2, 3)])
+        me.materials.append(make_material("DDM ground", (.30, .25, .19), 0, 1))
+        add(bpy.data.objects.new("DDM ground", me))
+        cd = bpy.data.cameras.new("DDM cam")
+        cd.lens, cd.clip_end = 70, 1000
+        cam = add(bpy.data.objects.new("DDM cam", cd))
+        d = Vector((1.0, .85, .34)).normalized()
+        Q = (-d).to_track_quat("-Z", "Y").to_matrix()
+        X, Y = Q @ Vector((1, 0, 0)), Q @ Vector((0, 1, 0))
+        tx, ty = 18 / 70, 18 / 70 * size[1] / size[0]        # half the picture, as slopes
+        P = np.concatenate(cloud) - np.array(mid, "f4")
+        u, w_, k = P @ np.array(X, "f4"), P @ np.array(Y, "f4"), P @ np.array(d, "f4")
+        cx = cy = 0.0
+        dist = r * 4
+        for _ in range(6):                                   # centre it, then go as near as every point allows
+            a, b_ = (u - cx) / (dist - k), (w_ - cy) / (dist - k)
+            cx, cy = cx + float(a.max() + a.min()) / 2 * dist, cy + float(b_.max() + b_.min()) / 2 * dist
+            dist = float(max((np.abs(u - cx) / (tx * .91) + k).max(), (np.abs(w_ - cy) / (ty * .88) + k).max()))
+        cam.location = mid + d * dist + X * cx + Y * cy
+        cam.rotation_euler = Q.to_euler()
+        w = bpy.data.worlds.new("DDM sky")
+        w.color = (.45, .56, .68)
+        sc.world, sc.camera = w, cam
+        rd = sc.render
+        rd.engine, rd.resolution_x, rd.resolution_y, rd.resolution_percentage, rd.filepath = "BLENDER_WORKBENCH", size[0], size[1], 100, path
+        rd.image_settings.file_format = "PNG"
+        sc.view_settings.view_transform, sc.view_settings.exposure = "Standard", 1.15
+        sh = sc.display.shading
+        sh.light, sh.color_type, sh.show_cavity, sh.cavity_type, sh.show_shadows, sh.shadow_intensity = "STUDIO", "TEXTURE" if models else "MATERIAL", True, "BOTH", True, .35
+        sh.background_type, sh.background_color = "VIEWPORT", (.45, .56, .68)
+        sc.display.light_direction = (-.35, -.25, .90)
+        bpy.ops.render.render(write_still=True, scene=sc.name)
+        with open(path, "rb") as fh:
+            return fh.read()
+    finally:
+        for o in made:
+            data = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            if data.users == 0:
+                (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.cameras).remove(data)
+        w = sc.world
+        bpy.data.scenes.remove(sc)
+        if w and w.users == 0:
+            bpy.data.worlds.remove(w)
+        if os.path.exists(path):
+            os.remove(path)
+        os.rmdir(folder)
+
+
+def zip_bytes(p, png=None):
+    f = io.BytesIO()
+    i = p.sheet["id"]
+    with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(p.manifest, indent=1, ensure_ascii=False))
+        z.writestr("machines/%s.json" % i, json.dumps(p.sheet, indent=1, ensure_ascii=False))
+        z.writestr("meshes/%s.glb" % i, glb_bytes(p))
+        if png:
+            z.writestr("preview.png", png)
+    return f.getvalue()
+
+
+def export(scene, path, png=True):
+    """Writes the mod zip. Nothing is left half written: the file appears only when it is complete."""
+    s, other = scene.ddm, None
+    if s.mod != "VEHICLE":
+        from . import blocks, livery
+        other = livery if s.mod == "PAINT" else blocks
+        old = json.loads(s.manifest) if s.manifest else {}
+        man = {"format": 1, "id": s.mod_id, "name": s.name.strip(), "version": s.version, **({"author": s.author.strip()} if s.author.strip() else {}), "types": ["paint" if s.mod == "PAINT" else "blocks"],
+               "description": s.text.strip(), **{k: old[k] for k in ("needs", "conflicts", "game_min", "game_max", "dependencies") if k in old}}
+        p = None
+    else:
+        draw_rams(scene)
+        p = compile_scene(scene)
+    pic = None
+    if png:
+        own = bpy.path.abspath(scene.ddm.preview) if scene.ddm.preview else ""
+        if own and os.path.isfile(own):
+            with open(own, "rb") as fh:
+                pic = fh.read()
+        elif scene.ddm.keep_picture and scene.ddm.old_picture:
+            pic = base64.b64decode(scene.ddm.old_picture)
+        else:
+            pic = other.picture(scene) if other else picture(p)
+    data = other.zip_bytes(scene, man, pic) if other else zip_bytes(p, pic)
+    if len(data) > rules.MAX_ZIP:
+        raise ValueError("The finished mod is %d MB, the game takes 150 MB at most" % (len(data) // 1048576))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+    return p
