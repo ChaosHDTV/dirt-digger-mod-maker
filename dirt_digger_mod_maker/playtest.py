@@ -74,7 +74,8 @@ class Stage:
         self.ground()
         self.piles = {}
         why += self.line_up_all()
-        self.tell(". ".join(why) if why else "Ready. W drives, B loads dirt" + (", R tips" if self.car.bed and self.car.bed.tipped else ""), 10 if why else 6)
+        tip = lever_map(self.car).get(self.car.bed.lever, {}).get("plus") if self.car.bed and self.car.bed.tipped else None
+        self.tell(". ".join(why) if why else "Ready. W drives, B loads dirt" + (", %s tips" % shown(tip) if tip else ""), 10 if why else 6)
         self.draw()
 
     @property
@@ -462,6 +463,207 @@ def leftovers():
 
 
 # ---------------------------------------------------------------- the window
+# ---------------------------------------------------------------- the keys (kit 7: "Default keys" and the sheet's "levers")
+GROUP = {n: g for g, ns in (("boom", "boom lift luff"), ("bucket", "bucket tilt crowd telescope extend"), ("tip", "tip bed body dump"), ("aux", "aux aux1"), ("swing", "swing slew rotate"),
+                           ("stick", "stick arm hoist winch"), ("aux2", "aux2 outriggers jack")) for n in ns.split()}
+TABLE = {"boom": ("I", "K"), "bucket": ("L", "J"), "tip": ("R", "F"), "aux": ("O", "U"), "swing": ("COMMA", "PERIOD"), "stick": ("Y", "H"), "aux2": ("HOME", "END")}      # (plus, minus)
+SPARE = (("INSERT", "DEL"), ("NUMPAD_8", "NUMPAD_2"), ("NUMPAD_6", "NUMPAD_4"), ("NUMPAD_9", "NUMPAD_3"), ("NUMPAD_7", "NUMPAD_1"))
+EVENT = {c: c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+EVENT.update({n: e for n, e in zip(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"), ("ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"))})
+EVENT.update({"Insert": "INSERT", "Delete": "DEL", "Home": "HOME", "End": "END", "Up": "UP_ARROW", "Down": "DOWN_ARROW", "Left": "LEFT_ARROW", "Right": "RIGHT_ARROW", "Comma": "COMMA", "Period": "PERIOD",
+              "Slash": "SLASH", "Semicolon": "SEMI_COLON", "Apostrophe": "QUOTE", "LeftBracket": "LEFT_BRACKET", "RightBracket": "RIGHT_BRACKET", "Backslash": "BACK_SLASH", "Hyphen": "MINUS", "Equals": "EQUAL",
+              "Add": "NUMPAD_PLUS", "Subtract": "NUMPAD_MINUS", "Multiply": "NUMPAD_ASTERIX", "Divide": "NUMPAD_SLASH", "Decimal": "NUMPAD_PERIOD"})
+EVENT.update({"NumPad" + n: "NUMPAD_%d" % i for i, n in enumerate(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"))})
+SHOWN = {"COMMA": ",", "PERIOD": ".", "DEL": "Delete", "INSERT": "Insert", "HOME": "Home", "END": "End", "UP_ARROW": "Up", "DOWN_ARROW": "Down", "LEFT_ARROW": "Left", "RIGHT_ARROW": "Right", "RET": "Enter",
+         "BACK_SLASH": "Backslash", "LEFT_BRACKET": "[", "RIGHT_BRACKET": "]", "SEMI_COLON": ";", "QUOTE": "'", "SLASH": "/", "MINUS": "-", "EQUAL": "=", "NUMPAD_PLUS": "Num +", "NUMPAD_MINUS": "Num -",
+         "NUMPAD_ASTERIX": "Num *", "NUMPAD_SLASH": "Num /", "NUMPAD_PERIOD": "Num .", "ZERO": "0", "ONE": "1", "TWO": "2", "THREE": "3", "FOUR": "4", "FIVE": "5", "SIX": "6", "SEVEN": "7", "EIGHT": "8", "NINE": "9"}
+
+
+def shown(ev):
+    return SHOWN.get(ev) or ("Num " + ev[7:] if ev.startswith("NUMPAD_") else ev)
+
+
+def lever_names(c):
+    """The levers this vehicle has: its cylinders' and its motors' (the ramps have their own key, steering cylinders follow the wheel)."""
+    return ({r.lever for r in c.rams} | {j.motor.get("lever", "tip") for j in c.joint.values() if j.motor and j not in c.ramps and not j.rams}) - {"steer"}
+
+
+def joints_of(c, name):
+    return [r.joint for r in c.rams if r.lever == name and name != "steer"] + [j for j in c.joint.values() if j.motor and not j.rams and j not in c.ramps and j.motor.get("lever", "tip") == name]
+
+
+def lever_map(c):
+    """{lever: {plus, minus, mode, label}} with the keys (event names) the game gives it: the table by its name, the sheet's "levers" over it, a clash goes on spare keys."""
+    if "_levers" in c.__dict__:
+        return c._levers
+    S = {str(k).lower(): v for k, v in (c.sheet.get("levers") or {}).items() if isinstance(v, dict)}
+    first = c.bed.lever if c.bed is not None and c.bed.tipped else None
+    names = sorted(lever_names(c), key=lambda n: (n != first, n))                  # a body that tips always first, then by name
+    own = {}
+    for n in names:
+        k = S.get(n, {}).get("keys")
+        if isinstance(k, (list, tuple)) and len(k) == 2 and EVENT.get(k[0]) and EVENT.get(k[1]):
+            own[n] = (EVENT[k[0]], EVENT[k[1]])
+    claimed = {e for p in own.values() for e in p}
+    used, spare, out = set(), [s for s in SPARE if not set(s) & claimed], {}
+    for n in names:
+        if n in own:
+            pair = own[n]
+        elif n in GROUP:
+            g = GROUP[n]
+            if g in used or set(TABLE[g]) & claimed:
+                pair = spare.pop(0) if spare else (None, None)
+            else:
+                used.add(g)
+                pair = TABLE[g]
+        else:
+            pair = (None, None)                              # a lever of its own name has no key without "keys"
+        o = S.get(n, {})
+        out[n] = dict(plus=pair[0], minus=pair[1], mode="press" if o.get("mode") == "press" else "hold", label=str(o.get("label") or n)[:32])
+    c._levers = out
+    return out
+
+
+def own_keys(taken):
+    """The playtest's own keys, moved off a key a lever uses: hook, ramps, winding the leg (up, down)."""
+    out = {}
+    for fn, k in (("H", "H"), ("U", "U"), ("WIND+", "PERIOD"), ("WIND-", "COMMA")):
+        if k in taken:
+            k = next(p for p in (("RET", "BACK_SLASH") if fn in "HU" else ("RIGHT_BRACKET", "LEFT_BRACKET")) if p not in taken and p not in out.values())
+        out[fn] = k
+    return out
+
+
+def keys_of(c):
+    m = lever_map(c)
+    return m, own_keys({k for d in m.values() for k in (d["plus"], d["minus"]) if k})
+
+
+def mode_text(c):
+    """The drive mode, for the button in the side panel."""
+    M = c.drive_modes()
+    return "Drive: %s" % c.MODE.get(c.mode, c.mode) + ("" if len(M) > 1 else " (one mode)")
+
+
+class Pilot:
+    """The keyboard of the playtest, without a window: keys held and pressed in, commands to the simulation out."""
+    def __init__(self, stage):
+        self.st, self.keys, self.car = stage, set(), None
+        self.refit()
+
+    def refit(self):
+        """The keys of the vehicle that is driven now."""
+        c = self.st.car
+        if c is self.car:
+            return
+        self.car, self.runs, self.sig, self.still = c, {}, {}, {}
+        self.map, self.own = keys_of(c)
+        taken = {k for d in self.map.values() for k in (d["plus"], d["minus"]) if k}
+        self.held = HOLD | taken | {self.own["WIND+"], self.own["WIND-"]}
+        self.alias = {ev: fn for fn, ev in self.own.items() if fn in ("H", "U") and ev != fn}
+
+    def hold(self):
+        self.refit()
+        return self.held
+
+    def on(self, *a):
+        return any(x in self.keys for x in a)
+
+    def pressed(self, t):
+        """A key went down (not a repeat)."""
+        self.refit()
+        if t in ("PAGE_UP", "PAGE_DOWN"):
+            self.st.sim.tip_press(1 if t == "PAGE_UP" else -1)           # the beds that run on one press; the others follow the held key
+            return
+        for n, d in self.map.items():
+            if d["mode"] == "press" and t in (d["plus"], d["minus"]):
+                q = 1 if t == d["plus"] else -1
+                self.runs[n] = 0 if self.runs.get(n) == q else q
+                self.sig.pop(n, None)
+                self.still[n] = 0.0
+
+    def drive(self, dt):
+        self.refit()
+        st, c, on = self.st, self.car, self.on
+        lev = {}
+        for n, d in self.map.items():
+            if d["plus"]:
+                q = self.runs.get(n, 0) if d["mode"] == "press" else on(d["plus"]) - on(d["minus"])
+                if q:
+                    lev[n] = q
+        for n in list(self.runs):                            # a lever that ran on one press stops where its stroke ends
+            sig = tuple(round(j.th, 6) for j in joints_of(c, n))
+            self.still[n] = self.still.get(n, 0.0) + dt if self.sig.get(n) == sig else 0.0
+            self.sig[n] = sig
+            if not self.runs[n] or self.still[n] > .3:
+                del self.runs[n]
+        if on("B"):
+            st.fill(dt)
+        q = on(self.own["WIND+"]) - on(self.own["WIND-"])
+        if q:
+            st.wind(q, dt)
+        st.step(dt, throttle=on("W", "UP_ARROW") - on("S", "DOWN_ARROW"), steer=on("A", "LEFT_ARROW") - on("D", "RIGHT_ARROW"), hand=on("SPACE"), levers=lev, trailer_tip=on("PAGE_UP") - on("PAGE_DOWN"))
+
+    def tap(self, t):
+        """The keys that act on the vehicles. True if it was one of them."""
+        st = self.st
+        s, c = st.sim, st.car
+        if t == "H":
+            st.tell(s.hitch(), 5)
+        elif t == "G":
+            st.tell(c.cycle_mode())
+        elif t == "X":
+            if not any(w.driven for w in c.wheels):
+                return st.tell("No driven wheels here, so no differential lock") or True
+            c.lock = not c.lock
+            st.tell("Differential lock on: every driven wheel turns at one speed. Hard to steer" if c.lock else "Differential lock off")
+        elif t == "F7":
+            st.tell(c.cycle_lights())
+            for q in s.train()[1:]:
+                q.lights = 1 if c.lights in (1, 2) else 0        # a trailer's tail lamps follow the machine that tows it
+        elif t == "Z":
+            B = [q for q in s.train() if q.bed and q.bed.gate]
+            if not B:
+                return st.tell("No tailgate here that the game opens by itself") or True
+            if len(B) == 1:
+                B[0].bed.locked = not B[0].bed.locked
+                st.tell("Tailgate locked: it stays shut while the bed tips" if B[0].bed.locked else "Tailgate unlocked: it opens as the bed tips")
+            else:                                            # truck, both, trailer, neither
+                steps = ((1, 0), (1, 1), (0, 1), (0, 0))
+                now = (int(B[0].bed.locked), int(all(q.bed.locked for q in B[1:])))
+                n = steps[(steps.index(now) + 1) % 4] if now in steps else steps[0]
+                B[0].bed.locked = bool(n[0])
+                for q in B[1:]:
+                    q.bed.locked = bool(n[1])
+                st.tell(("Tailgate locked on neither", "Tailgate locked on the truck", "Tailgate locked on the trailer", "Tailgates locked on both")[(1 if n == (1, 0) else 3 if n == (1, 1) else 2 if n == (0, 1) else 0)])
+        elif t == "N":
+            if not c.modes():
+                return st.tell("Steering modes need steered wheels at the front and at the rear") or True
+            if abs(c.kmh) > 5:
+                return st.tell("Slow down under 5 km/h first, like in the game") or True
+            m = ["ALL", "FRONT", "CRAB"]
+            c.smode = m[(m.index(c.smode) + 1) % 3]
+            st.tell({"ALL": "All wheels steer: the tightest bend", "FRONT": "Only the front steers", "CRAB": "Crab: all wheels turn the same way"}[c.smode])
+        elif t == "U":
+            R = [q for q in s.train() + s.free()[:1] if q.ramps]
+            if not R:
+                return st.tell("No ramps here. Build > Ready pieces > Loading ramps") or True
+            for q in R:
+                s.wake(q)
+                down = q.fold()
+            st.tell("Ramps go down" if down else "Ramps go up")
+        elif t == "V":
+            st.next_target()
+        elif t.startswith("LOAD "):
+            _, what, i = t.split()
+            st.load(int(i), what)
+        elif t in ("PAGE_UP", "PAGE_DOWN"):
+            self.pressed(t)
+        else:
+            return False
+        return True
+
+
 class DDM_OT_playtest(bpy.types.Operator):
     """Drives a copy of your vehicle on a test track. Esc brings you back"""
     bl_idname = "ddm.playtest"
@@ -510,7 +712,8 @@ class DDM_OT_playtest(bpy.types.Operator):
         sp.clip_start, sp.clip_end = .1, 4000
         r3.view_rotation = Vector((1.0, .8, -.42)).to_track_quat("-Z", "Y")
         r3.view_distance = 17 + 8 * (len(self.stage.sim.train()) - 1)
-        self.keys, self.cam, self.last, self.yaw0 = set(), 0, time.perf_counter(), 0.0
+        self.pilot = Pilot(self.stage)
+        self.keys, self.cam, self.last, self.yaw0 = self.pilot.keys, 0, time.perf_counter(), 0.0
         wishes.clear()
         self.trailer_tip = 0
         self.timer = context.window_manager.event_timer_add(1 / 60, window=context.window)
@@ -563,6 +766,7 @@ class DDM_OT_playtest(bpy.types.Operator):
         if current is not st or stop_wish or context.window.scene is not st.scene:
             return self.end(context)
         t, v = event.type, event.value
+        hold = self.pilot.hold()
         if t == "ESC" and v == "PRESS":
             return self.end(context)
         if t == "TIMER":
@@ -586,20 +790,22 @@ class DDM_OT_playtest(bpy.types.Operator):
             return {"RUNNING_MODAL"}
         for r in self.area.regions:                          # the side panel lies on top of the view: its buttons must get the mouse
             if r.type in {"UI", "HEADER", "TOOL_HEADER", "TOOLS"} and r.width > 1 and r.x <= event.mouse_x < r.x + r.width and r.y <= event.mouse_y < r.y + r.height:
-                if t not in HOLD and t not in TAP:
+                if t not in hold and t not in TAP:
                     return {"PASS_THROUGH"}
-        if t not in HOLD and t not in TAP:
+        if t not in hold and t not in TAP:
             from . import panel
             b = panel.books.get(self.region.as_pointer())    # the same for the menu in the view
             if b and view.menu_on() and b.over(event.mouse_x - self.region.x, event.mouse_y - self.region.y):
                 return {"PASS_THROUGH"}
         over = self.region.x <= event.mouse_x < self.region.x + self.region.width and self.region.y <= event.mouse_y < self.region.y + self.region.height
-        if t in HOLD:
+        if t in hold:
             (self.keys.add if v == "PRESS" else self.keys.discard if v == "RELEASE" else lambda k: None)(t)
+            if v == "PRESS" and not event.is_repeat:
+                self.pilot.pressed(t)
             return {"RUNNING_MODAL"}
         if v == "PRESS" and t in TAP:
             if not event.is_repeat:
-                self.tap(t)
+                self.tap(self.pilot.alias.get(t, t))
             return {"RUNNING_MODAL"}
         if t in {"WINDOW_DEACTIVATE"}:
             self.keys.clear()
@@ -610,47 +816,9 @@ class DDM_OT_playtest(bpy.types.Operator):
     def tap(self, t):
         st = self.stage
         s, c = st.sim, st.car
-        if t == "H":
-            st.tell(s.hitch(), 5)
-        elif t == "G":
-            m = ["2WD", "4WD", "Low"]
-            if not any(w.driven == 1 for w in c.wheels):
-                m = ["2WD", "Low"]
-            c.mode = m[(m.index(c.mode) + 1) % len(m)] if c.mode in m else m[0]
-            st.tell({"2WD": "Normal drive", "4WD": "Four-wheel drive", "Low": "Low range"}[c.mode])
-        elif t == "X":
-            c.lock = not c.lock
-            st.tell("Differential lock on: both wheels of a driven axle turn the same. Hard to steer" if c.lock else "Differential lock off")
-        elif t == "Z":
-            B = [q for q in s.train() if q.bed and q.bed.gate]
-            if not B:
-                return st.tell("No tailgate here that the game opens by itself")
-            on = not B[0].bed.locked
-            for q in B:
-                q.bed.locked = on
-            st.tell("Tailgate locked: it stays shut while the bed tips" if on else "Tailgate unlocked: it opens by itself")
-        elif t == "N":
-            if not c.modes():
-                return st.tell("Steering modes need steered wheels at the front and at the rear")
-            if abs(c.kmh) > 5:
-                return st.tell("Slow down under 5 km/h first, like in the game")
-            m = ["ALL", "FRONT", "CRAB"]
-            c.smode = m[(m.index(c.smode) + 1) % 3]
-            st.tell({"ALL": "All wheels steer: the tightest bend", "FRONT": "Only the front steers", "CRAB": "Crab: all wheels turn the same way"}[c.smode])
-        elif t == "U":
-            R = [q for q in s.train() + s.free()[:1] if q.ramps]
-            if not R:
-                return st.tell("No ramps here. Build > Ready pieces > Loading ramps")
-            for q in R:
-                s.wake(q)
-                down = q.fold()
-            st.tell("Ramps go down" if down else "Ramps go up")
-        elif t == "V":
-            st.next_target()
-        elif t.startswith("LOAD "):
-            _, what, i = t.split()
-            st.load(int(i), what)
-        elif t == "C":
+        if self.pilot.tap(t):
+            return
+        if t == "C":
             r3 = self.area.spaces.active.region_3d
             if self.cam == 0:
                 self.outside = (r3.view_distance, r3.view_rotation.copy(), self.yaw0)
@@ -674,26 +842,9 @@ class DDM_OT_playtest(bpy.types.Operator):
             c.o = Vector((x, y, st.world.bare(x, y) + .15))
             s.line_up()
             st.tell("Back on its wheels")
-        elif t in ("PAGE_UP", "PAGE_DOWN"):
-            d = 1 if t == "PAGE_UP" else -1
-            self.trailer_tip = 0 if self.trailer_tip == d else d
 
     def drive(self, dt):
-        k, st = self.keys, self.stage
-        on = lambda *a: any(x in k for x in a)
-        lev = {}
-        for name, a, b in (("tip", "R", "F"), ("boom", "I", "K"), ("bucket", "L", "J"), ("slew", "Q", "E")):
-            q = on(a) - on(b)
-            if q:
-                lev[name] = q
-        if "slew" in lev:                                    # these turn every motor the keys above don't know
-            lev.update({j.motor["lever"]: lev["slew"] for j in st.car.joint.values() if j.motor and j not in st.car.ramps and j.motor.get("lever", "tip") not in lev})
-        if on("B"):
-            st.fill(dt)
-        q = on("PERIOD") - on("COMMA")
-        if q:
-            st.wind(q, dt)
-        st.step(dt, throttle=on("W", "UP_ARROW") - on("S", "DOWN_ARROW"), steer=on("A", "LEFT_ARROW") - on("D", "RIGHT_ARROW"), hand=on("SPACE"), levers=lev, trailer_tip=self.trailer_tip)
+        self.pilot.drive(dt)
 
     def look(self, context):
         c, r3 = self.stage.car, self.area.spaces.active.region_3d
@@ -738,8 +889,8 @@ class DDM_OT_playtest(bpy.types.Operator):
             self.yaw0 = yaw
 
 
-HOLD = {"W", "A", "S", "D", "UP_ARROW", "DOWN_ARROW", "LEFT_ARROW", "RIGHT_ARROW", "SPACE", "R", "F", "I", "K", "L", "J", "B", "Q", "E", "PERIOD", "COMMA"}
-TAP = {"H", "G", "X", "V", "C", "Z", "N", "U", "BACK_SPACE", "TAB", "PAGE_UP", "PAGE_DOWN"} | set(PLACES)
+HOLD = {"W", "A", "S", "D", "UP_ARROW", "DOWN_ARROW", "LEFT_ARROW", "RIGHT_ARROW", "SPACE", "R", "F", "I", "K", "L", "J", "B", "Q", "E", "PERIOD", "COMMA", "PAGE_UP", "PAGE_DOWN", "LEFT_BRACKET", "RIGHT_BRACKET"}
+TAP = {"H", "G", "X", "V", "C", "Z", "N", "U", "BACK_SPACE", "TAB", "F7", "RET", "BACK_SLASH"} | set(PLACES)       # a lever's own keys join HOLD while that vehicle is driven (Pilot.hold)
 stop_wish = False
 
 
@@ -789,7 +940,9 @@ def hud_text(st, trailer_tip=0):
     out = [("%.0f km/h" % abs(c.kmh), True)]
     if len(s.powered()) > 1:
         out.append(("You drive \"%s\"" % c.name, False))
-    out.append(("Gear %s   %d rpm   %s" % (g, c.rpm, {"2WD": "", "4WD": "4WD", "Low": "Low range"}[c.mode] + ("   Diff lock" if c.lock else "") + {"FRONT": "   Front steering", "CRAB": "   Crab steering"}.get(c.smode, "")), False))
+    out.append(("Gear %s   %d rpm   %s" % (g, c.rpm, (c.MODE[c.mode] if len(c.drive_modes()) > 1 else "") + ("   Diff lock" if c.lock else "") + {"FRONT": "   Front steering", "CRAB": "   Crab steering"}.get(c.smode, "")), False))
+    if c.lamp_kinds() & {"head", "tail", "work"}:
+        out.append(("Lights: %s" % c.LIGHTS[c.lights], False))
     for i, q in enumerate(T):
         if q.bed:
             x = "%s %.1f m³, %.1f t" % ("Load" if not i else "Trailer load" if len(T) == 2 else "Trailer %d load" % i, q.bed.volume, q.load / 1000)
@@ -797,6 +950,8 @@ def hud_text(st, trailer_tip=0):
                 x = "> " + x
             if q.bed.tipped:
                 x += "   bed %.0f°%s" % (q.bed_angle(), ", tail open" if q.gate_open() else ", tailgate locked" if q.bed.locked else "")
+            elif q.bed.gate and q.bed.locked:
+                x += "   tailgate locked"
             out.append((x, False))
     R = [r for q in T for r in q.rams if abs(r.load) > .02]
     if R:
@@ -806,7 +961,7 @@ def hud_text(st, trailer_tip=0):
     out.append(("Weight %.1f t" % W[0] + "".join(" + trailer %.1f t" % w for w in W[1:]) + (" = %.1f t" % sum(W) if len(W) > 2 else ""), False))
     lift = sum(w.air for w in c.wheels)
     if lift:
-        out.append(("%d wheel%s off the ground" % (lift, "" if lift == 1 else "s") + ("" if c.lock or abs(c.kmh) > 10 else ". Stuck? Press X (differential lock) or G (low range)"), False))
+        out.append(("%d wheel%s off the ground" % (lift, "" if lift == 1 else "s") + ("" if c.lock or abs(c.kmh) > 10 else ". Stuck? Press X (differential lock)" + (" or G (drive mode, 4L)" if "Low" in c.drive_modes() else "")), False))
     d = s.world.delivered
     if d > 0:
         out.append(("Delivered: %.1f t in %d trip%s" % (d * c.dirt / 1000, st.trips, "" if st.trips == 1 else "s"), False))
@@ -822,25 +977,35 @@ def hud_text(st, trailer_tip=0):
 
 def key_text(st):
     c, cars = st.car, st.sim.cars()
-    L = {r.lever for r in c.rams}
-    out = ["W S A D or arrows: drive    Space: hand brake    G: drive mode    X: diff lock    C: camera" + ("    Tab: next vehicle" if len(st.sim.powered()) > 1 else "")]
+    lm, own = keys_of(c)
+    M = c.drive_modes()
+    out = ["W S A D or arrows: drive    Space: hand brake    " + ("G: drive mode (%s)    " % ", ".join(c.MODE[m] for m in M) if len(M) > 1 else "") + "X: diff lock    C: camera" + ("    Tab: next vehicle" if len(st.sim.powered()) > 1 else "")]
     q = []
-    for k, a in (("tip", "R / F"), ("boom", "I / K"), ("bucket", "L / J")):
-        if k in L:
-            q.append("%s: %s" % (a, ", ".join(sorted({r.joint.part for r in c.rams if r.lever == k}))))
-    q += ["Q / E: %s" % k for k, j in c.joint.items() if j.motor and j not in c.ramps and not j.rams][:2]
+    for n, d in lm.items():
+        if d["plus"]:
+            q.append("%s / %s: %s%s" % (shown(d["plus"]), shown(d["minus"]), d["label"], " (a press runs it, the next stops it)" if d["mode"] == "press" else ""))
+        else:
+            q.append("%s: no key (give it keys in the sheet's levers)" % d["label"])
     if any(x.bed for x in cars):
         q.append("B: load dirt" + (" into \"%s\"    V: load another one" % st.name_of(st.takes()) if len(st.beds()) > 1 else ""))
     if q:
         out.append("    ".join(q))
-    w = (["N: steering mode"] if c.modes() else []) + (["Z: tailgate lock"] if any(x.bed and x.bed.gate for x in cars) else []) + (["U: ramps down / up"] if any(x.ramps for x in cars) else [])
+    w = (["N: steering mode"] if c.modes() else []) + (["Z: tailgate lock" + (" (truck, both, trailer, neither)" if sum(1 for x in st.sim.train() if x.bed and x.bed.gate) > 1 else "")] if any(x.bed and x.bed.gate for x in cars) else []) \
+        + (["%s: ramps down / up" % shown(own["U"])] if any(x.ramps for x in cars) else [])
+    if c.lamp_kinds() & {"head", "tail", "work"}:
+        w.append("F7: lights (" + ("off, head, head and work, work only" if "work" in c.lamp_kinds() else "on / off") + ")")
     if any((x.sheet.get("hitch") or {}).get("jack_travel_m") for x in cars):
-        w.append("Comma / Full stop: wind the leg of an unhooked trailer")
+        w.append("%s / %s: wind the leg of an unhooked trailer" % (shown(own["WIND-"]), shown(own["WIND+"])))
     if w:
         out.append("    ".join(w))
     tr = [x for x in cars if not x.engine]
     if tr:
-        out.append("H: hook a trailer on or off" + ("    Page Up / Page Down: tip the trailer%s" % ("s" if len(tr) > 1 else "") if any(x.bed and x.bed.tipped for x in tr) else ""))
+        beds = [x.bed for x in tr if x.bed and x.bed.tipped]
+        how = ""
+        if beds:
+            how = "    Page Up / Page Down: " + ("hold to tip the trailer's bed up / down, it stops where you let go" if all(b.control == "hold" for b in beds) else "press to run the trailer's bed up / down, press again to stop" if all(b.control == "press" for b in beds)
+                                                else "tip the trailers' beds (hold, or press and press again to stop, as each is set)")
+        out.append("%s: hook a trailer on or off" % shown(own["H"]) + how)
     out.append("1 to 9: the stations of the track    Backspace: back on the wheels    Esc: end")
     if any(x.sheet.get("winch") or x.sheet.get("tiedowns") for x in cars):
         out.append("Winch, rope and chains only work in the game")

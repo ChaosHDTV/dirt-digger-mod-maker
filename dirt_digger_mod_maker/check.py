@@ -102,7 +102,7 @@ def look(scene):
         if cols == {"none"}:
             bare.append(o)
         if textures is not None:
-            warn("\"%s\" uses a picture for its colour. The game shows only plain colours on mod vehicles, so it gets the material's viewport colour." % textures.name, target=textures)
+            warn("\"%s\" uses a picture for its colour. A picture in the model's own material is not used: it gets the material's viewport colour. Baked pictures go in through \"Pictures\" in step 6." % textures.name, target=textures)
         if v.physics(o) and o.ddm.collision == "MANUAL":
             own = build.own_shapes(v, o)
             if not own:
@@ -258,8 +258,8 @@ def look(scene):
             stop("Cylinder \"%s\" moves %.3f m, the game takes 0.01 to 6 m." % (n, r.stroke), target=r.a)
         if r.rod >= r.bore:
             stop("Cylinder \"%s\": the rod must be thinner than the bore." % n, "ramsize", "Work out the size", r.a)
-        if r.a.ddm.lever.startswith("aux"):
-            warn("Cylinder \"%s\" is on a lever without a known key in game 0.5.5, so nobody could move it." % n, target=r.a)
+        if r.a.ddm.lever == "aux2" and s.kind == "wheeled":
+            tip("Cylinder \"%s\" is on Extra 2: its keys (Home and End) work in work mode (B)." % n, target=r.a)
         if s.kind == "trailer" and r.a.ddm.lever != "tip":
             warn("Cylinder \"%s\": a trailer has no driver. Only the tipping keys work on it." % n, "ramtip", "Use the tipping keys", r.a)
     for (part, lever), rs in turned.items():
@@ -341,8 +341,103 @@ def look(scene):
     if len(v.role("STEERWHEEL")) > 1:
         o = v.role("STEERWHEEL")[1]
         warn("There are two steering wheels. Only \"%s\" turns." % v.one("STEERWHEEL").name, "detail", "Make \"%s\" a detail" % o.name, o)
+    kit7(scene, v, out)
     look.stats = (s_parts, s_tris, m)
     return out
+
+
+def kit7(scene, v, out):
+    """What kit 7 added: pictures, tipping keys, the tailgate, the support leg, levers, rolling frames and decks."""
+    s = scene.ddm
+    stop = lambda *a, **k: out.append(P("STOP", *a, **k))
+    warn = lambda *a, **k: out.append(P("WARN", *a, **k))
+    tip = lambda *a, **k: out.append(P("TIP", *a, **k))
+    # ---- pictures
+    block, have = build.tex_block(scene), build.tex_list(scene)
+    if block:
+        for t in rules.tex_problems(block, {k: tuple(x[1:4]) for k, x in have.items()}):
+            warn("Pictures: %s." % t, "textures", "Open the pictures")
+    mine = set(rules.tex_files(block))
+    for k in have:
+        if k not in mine:
+            tip("The picture \"%s\" is kept with the vehicle, but no layer uses it." % k, "textures", "Open the pictures")
+    # ---- the bed
+    box = v.one("LOAD")
+    if box is not None and box.ddm.tip_control == "press" and s.kind == "wheeled":
+        tip("\"One press runs it\" is for trailers. A truck works its bed on the lever, always while the key is held.", target=box)
+    # ---- lamps shine along their own +X in Blender (+Z in glTF): forward for head lamps, rearward for tail and reversing lamps
+    for o in v.role("LAMP"):
+        a = (o.matrix_world.to_3x3() @ Vector((1, 0, 0))).normalized().x
+        k = o.ddm.lamp
+        if k in ("head", "tail", "reverse", "work") and a * (-1 if k in ("tail", "reverse") else 1) < .5:
+            (tip if k == "work" else warn)("The lamp \"%s\" shines %s, a %s lamp should shine %s. Turn it so its red X line points that way." % (o.name, "sideways or the wrong way", {"head": "head", "tail": "tail", "reverse": "reversing", "work": "work"}[k], "rearward" if k in ("tail", "reverse") else "forward"), target=o)
+    # ---- the support leg
+    for o in v.role("JACKLEG"):
+        j = v.one("JACK")
+        if s.kind != "trailer":
+            warn("\"%s\" is a support leg, but only a trailer has one." % o.name, "detail", "Make it a detail", o)
+        elif j is None:
+            warn("\"%s\" is a moving support leg, but the trailer has no support leg place, so it doesn't move." % o.name, "jack", "Add one", o)
+        elif (o.matrix_world.translation - j.matrix_world.translation).length > .12:
+            warn("\"%s\" should have its zero point at the support leg place (it is %.2f m away): it slides from there." % (o.name, (o.matrix_world.translation - j.matrix_world.translation).length), "jackleg", "Put it there", o)
+        if v.parent_part(o) is not v.frame:
+            warn("\"%s\" must hang on the frame." % o.name, target=o)
+    if len(v.role("JACKLEG")) > 1:
+        warn("There are two moving support legs. Only \"%s\" slides." % v.one("JACKLEG").name, "detail", "Make \"%s\" a detail" % v.role("JACKLEG")[1].name, v.role("JACKLEG")[1])
+    # ---- frames that roll
+    for h in v.role("HINGE"):
+        if h.ddm.roll_deg > 0:
+            if h.ddm.axis != "z":
+                warn("\"%s\" lets the frames roll, but only the upright hinge of an articulated machine does that. The game ignores it here." % h.name, target=h)
+            elif h is not v.bends():
+                tip("\"%s\" lets the frames roll, but it is not the steering hinge of an articulated machine." % h.name, target=h)
+    # ---- a deck
+    if s.deck == "YES":
+        tip("A deck needs flat collision shapes where the wheels run (the deck and the ramps), or machines can't stand on it.")
+    elif s.deck == "NO" and (any(o.ddm.ramp for o in v.role("MOVING")) or v.role("TIE")):
+        tip("It has ramps or tie-down rings, but \"Machines can drive onto it\" is off.")
+    # ---- levers
+    L = list(s.levers)
+    if len(L) > rules.MAX_LEVERS:
+        stop("%d levers with their own keys, the game takes %d at most." % (len(L), rules.MAX_LEVERS), "levers", "Open the levers")
+    owner_of = {}
+    names = set()
+    for d in L:
+        n = d.name.strip()
+        w = "Lever \"%s\"" % (n or "(no name)")
+        if not n:
+            warn("A lever has no name.", "levers", "Open the levers")
+            continue
+        if n in names:
+            warn("Two levers are called \"%s\". Only one is written." % n, "levers", "Open the levers")
+        names.add(n)
+        used = []
+        plus, minus = d.plus.strip(), d.minus.strip()
+        if plus or minus:
+            bad = [k for k in (plus, minus) if k in rules.LEVER_TAKEN or k not in rules.LEVER_KEYS]
+            if not plus or not minus:
+                stop("%s needs two keys, a plus and a minus." % w, "levers", "Open the levers")
+            elif bad:
+                stop("%s: \"%s\" is not a key it can use. Not the driving's (W A S D Q E T G B X Z N C V M, Space, Page Up / Down), no F keys, Esc or Tab. Names like O, Insert, Home, Comma, NumPadEight." % (w, bad[0]), "levers", "Open the levers")
+            elif plus == minus:
+                stop("%s has the same key twice." % w, "levers", "Open the levers")
+            else:
+                used += [plus, minus]
+        if d.pad == "PAIR":
+            if d.pad_a == d.pad_b:
+                stop("%s has the same controller button twice." % w, "levers", "Open the levers")
+            else:
+                used += [d.pad_a, d.pad_b]
+        elif d.pad not in ("DEFAULT", "none"):
+            used.append(d.pad)
+        if n.lower() not in rules.LEVER_KNOWN and not (plus or minus) and d.pad in ("DEFAULT", "none"):
+            warn("%s is no lever the game knows, and it has no keys or controller. It is on no key." % w, "levers", "Open the levers")
+        if len(d.label) > rules.LEVER_LABEL or len(n) > rules.LEVER_LABEL:
+            stop("%s: its name or label is longer than 32 letters." % w, "levers", "Open the levers")
+        for u in used:
+            if u in owner_of and owner_of[u] != n:
+                stop("%s and \"%s\" both use %s." % (w, owner_of[u], u), "levers", "Open the levers")
+            owner_of.setdefault(u, n)
 
 
 def ramp_low(v, o, h, deg):
@@ -545,6 +640,11 @@ def fix(scene, what, target=""):
         o.ddm.lo, o.ddm.hi = -o.ddm.hi, -o.ddm.lo
     elif what == "tyres":
         rig.measure_wheels(scene, True)
+    elif what in ("textures", "levers"):
+        s.step = "COLOURS" if what == "textures" else "MOVE"
+        return "Opened step %s" % ("6" if what == "textures" else "3")
+    elif what == "jackleg":
+        build.leg_to_jack(scene, o)
     elif what == "seat":
         rig.seat_set(scene)
     elif what == "tow":

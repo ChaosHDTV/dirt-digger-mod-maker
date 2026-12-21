@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the add-on remembers on the scene (the vehicle) and on each object (its job). Everything is saved inside the .blend."""
+import json
+
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty,
                        PointerProperty, StringProperty)
@@ -11,6 +13,7 @@ ROLES = [
     ("FRAME", "Frame", "The main body: frame, engine, cab. Every vehicle has exactly one"),
     ("CAB", "Cab", "The cab. It is drawn as part of the frame"),
     ("STEERWHEEL", "Steering wheel", "Turns with the steering. Counts as one of the 24 parts"),
+    ("JACKLEG", "Support leg (moving)", "The inner tube and foot of a trailer's support leg. It slides down and up when the leg is wound. Counts as one of the 24 parts"),
     ("BED", "Tipping bed", "The dump body that tips and holds dirt"),
     ("GATE", "Tailgate", "The flap at the back of the bed"),
     ("WHEEL", "Wheel", "One wheel. Twin tyres count as one wheel"),
@@ -38,7 +41,7 @@ ROLES = [
     ("OTHER", "Other place", "A place kept from an opened mod"),
     ("HELPER", "Help model", "Shows a place in Blender. It doesn't go into the game"),
 ]
-BODY = {"FRAME", "BED", "GATE", "MOVING", "WHEEL", "RAMMESH", "RAMOWN", "STEERWHEEL"}
+BODY = {"FRAME", "BED", "GATE", "MOVING", "WHEEL", "RAMMESH", "RAMOWN", "STEERWHEEL", "JACKLEG"}
 MESHY = {"NONE", "CAB"}
 HANDLES = {"HINGE", "RAM_A", "RAM_B", "LOAD", "COM", "SEAT", "CAM", "EXIT", "LAMP", "HITCH", "JACK", "TOW", "WINCH", "TIE", "OTHER"}
 
@@ -47,8 +50,8 @@ LEVER_ITEMS = [
     ("boom", "I / K", "Keys I and K, right stick on a controller"),
     ("bucket", "L / J", "Keys L and J, right stick sideways on a controller"),
     ("steer", "Steering", "Bends an articulated machine"),
-    ("aux1", "Extra 1", "No key is known for it in game 0.5.5"),
-    ("aux2", "Extra 2", "No key is known for it in game 0.5.5"),
+    ("aux1", "Extra 1 (O / U)", "Keys O and U. A bumper pair (RB / LB) on a controller when the body doesn't use them"),
+    ("aux2", "Extra 2 (Home / End)", "Keys Home and End, D-pad up and down in work mode"),
 ]
 
 
@@ -121,6 +124,49 @@ def axle_set(self, x):
     if ws and axles.shift(sc, ws, x - axles.zone(v, ws)[0]):
         live.mark()
         _redraw()
+
+
+def _tex(self, key, default):
+    from . import build
+    return build.tex_block(self.id_data).get(key, default)
+
+
+def _tex_set(self, key, value, default):
+    from . import build
+    b = json.loads(json.dumps(build.tex_block(self.id_data)))
+    if not b:
+        return
+    if value == default and key in b:
+        del b[key]
+    elif value != default or key in b:
+        b[key] = value
+    build.tex_set_block(self.id_data, b)
+    touch(self, bpy.context)
+
+
+def tex_mapping_get(self):
+    return 1 if _tex(self, "mapping", "uv") == "box" else 0
+
+
+def tex_mapping_set(self, x):
+    _tex_set(self, "mapping", "box" if x == 1 else "uv", "uv")
+
+
+def tex_normal_get(self):
+    return 1 if _tex(self, "normal_format", "opengl") == "directx" else 0
+
+
+def tex_normal_set(self, x):
+    _tex_set(self, "normal_format", "directx" if x == 1 else "opengl", "opengl")
+
+
+def tex_tile_get(self):
+    v = _tex(self, "tile_m", 1.0)
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 1.0
+
+
+def tex_tile_set(self, x):
+    _tex_set(self, "tile_m", round(x, 3), 1.0)
 
 
 def pulled(self, context):
@@ -250,6 +296,12 @@ class DDM_Object(bpy.types.PropertyGroup):
     gate: EnumProperty(name="Tailgate", items=[("GAME", "Opens by itself", "The game's own tailgate: shut and latched until the bed has tipped far enough, then it hangs open"),
                                                ("FREE", "Swings freely", "Hangs loose on its hinge all the time and is solid")], default="GAME", update=touch)
     gate_max: FloatProperty(name="Opens at most", default=100, min=10, max=150, precision=0, update=touch)
+    gate_swing: EnumProperty(name="Unlocked, it", items=[("free", "Hangs free", "Swings open as the bed tips, from the first degree, like the yellow dump truck's gate"),
+                                                         ("tail", "Stays shut until the tail opens", "Held shut until the bed tips past the angle where the tail opens, then hangs free")], default="free", update=touch)
+    gate_locked: BoolProperty(name="Comes locked", description="The gate starts locked, so the load stays in until the player unlocks it (Z). The player's own lock is kept in the save", default=False, update=touch)
+    tip_control: EnumProperty(name="Tipping keys", items=[("hold", "Move while held", "The body moves while the key is held and stops where you let go, like the yellow dump truck's hoist"),
+                                                          ("press", "One press runs it", "One press runs it all the way, a second press stops it. Only for trailers: a truck always works its bed on the lever")], default="hold", update=touch)
+    roll_deg: FloatProperty(name="Frames roll up to °", description="An articulated machine's hinge lets the two frames roll against each other this far, either way, so each keeps its wheels on the ground over a ridge or a rut. 0: the frames stay level to each other", default=0, min=0, max=30, precision=1, update=touch)
     # wheel
     steer: BoolProperty(name="Steers", update=touch)
     drive: EnumProperty(name="Driven", items=[("NO", "Rolls", "Not driven"), ("4WD", "In 4WD", "Driven when the player switches to four-wheel drive (G)"), ("YES", "Driven", "Always driven")], default="NO", update=touch)
@@ -267,7 +319,8 @@ class DDM_Object(bpy.types.PropertyGroup):
     ramp: BoolProperty(name="Loading ramp", description="The game folds it down and up by itself: on foot, press Use behind it. It needs no cylinder", default=False, update=touch)
     ramp_speed: FloatProperty(name="Degrees per second", default=24, min=3, max=90, precision=0, step=100, update=touch)
     ramp_nm: FloatProperty(name="Strength (Nm)", description="0: worked out from its weight", default=0, min=0, max=500000, precision=0, step=50000, update=touch)
-    jack_travel: FloatProperty(name="Winds up by", description="On foot at the leg, Use winds the drawbar up this far. 0: a leg that doesn't wind", default=.25, min=0, max=.6, unit="LENGTH", precision=2, update=touch)
+    jack_travel: FloatProperty(name="Winds down by", description="On foot at the leg, hold Use to wind the leg down below where it stands, so the drawbar rises this far. 0: a leg that doesn't wind down", default=.25, min=0, max=.6, unit="LENGTH", precision=2, update=touch)
+    jack_stow: FloatProperty(name="Winds up by", description="How far the leg winds up above where it stands, so its foot clears the road when hitched (and the drawbar lets down when it is not). 0: no higher", default=0, min=0, max=.6, unit="LENGTH", precision=2, update=touch)
     winch_kn: FloatProperty(name="Pull (kN)", description="10 kN hold about one tonne", default=60, min=1, max=300, precision=0, step=500, update=touch)
     winch_rope: FloatProperty(name="Rope", default=20, min=2, max=60, unit="LENGTH", precision=1, update=touch)
     winch_speed: FloatProperty(name="Rope speed (m/s)", default=.15, min=.02, max=.6, precision=2, step=2, update=touch)
@@ -322,6 +375,23 @@ class DDM_Object(bpy.types.PropertyGroup):
     pose_auto: BoolProperty(default=False)                   # a tailgate that hangs open by itself, nobody pulled its slider
     rest: FloatVectorProperty(size=16)
     shown: FloatVectorProperty(size=16)
+
+
+class DDM_Lever(bpy.types.PropertyGroup):
+    """One lever with its own keys and pad (the sheet's "levers")."""
+    name: StringProperty(name="Lever", description="The lever's name, as the cylinders use it: for example aux1, outriggers or mast. Small letters, no spaces", maxlen=32, update=touch)
+    plus: StringProperty(name="Plus key", description="The key that pushes it out or up, by its name: a letter, Insert, Delete, Home, End, Up, Down, Comma, Period, NumPadEight ... Empty: the table's key", maxlen=20, update=touch)
+    minus: StringProperty(name="Minus key", description="The key that pulls it back", maxlen=20, update=touch)
+    pad: EnumProperty(name="Controller", items=[("DEFAULT", "As the table", "The controller buttons the table says. Nothing is written"), ("none", "No controller", "No pad button works it"),
+                                                ("left_x", "Left stick sideways", "Only in work mode"), ("left_y", "Left stick up / down", "Only in work mode"), ("right_x", "Right stick sideways", ""), ("right_y", "Right stick up / down", ""),
+                                                ("PAIR", "Two buttons", "A plus and a minus button")], default="DEFAULT", update=touch)
+    pad_a: EnumProperty(name="Plus button", items=[(k, k.upper().replace("_", "-"), "") for k in rules.LEVER_PADS], default="rb", update=touch)
+    pad_b: EnumProperty(name="Minus button", items=[(k, k.upper().replace("_", "-"), "") for k in rules.LEVER_PADS], default="lb", update=touch)
+    invert: BoolProperty(name="Stick the other way", description="Turns the stick round", default=False, update=touch)
+    mode: EnumProperty(name="Keys", items=[("DEFAULT", "Move while held", "It moves while the key is held. Nothing is written"), ("hold", "Move while held (written)", "As the table, but written into the sheet"),
+                                           ("press", "One press runs it", "A press runs it all the way to the end of its stroke, the next press stops it. For light masts and outriggers")], default="DEFAULT", update=touch)
+    label: StringProperty(name="Name on the F4 panel", description="Up to 32 letters. Empty: the lever's name", maxlen=32, update=touch)
+    raw: StringProperty()                                    # what the opened sheet had for it, so nothing unknown is lost
 
 
 class DDM_Problem(bpy.types.PropertyGroup):
@@ -389,11 +459,22 @@ class DDM_Scene(bpy.types.PropertyGroup):
     pressure: FloatProperty(name="Hydraulic pressure (bar)", default=320, min=10, max=350, precision=0, step=1000, update=touch)
     dirt: FloatProperty(name="Dirt (t per m³)", description="Weight of wet dirt, used to size the cylinders and for the playtest", default=1.9, min=.5, max=3, update=touch)
     source: StringProperty()
+    tex_files: StringProperty()                              # the pictures of the machine's textures: {path: name of the text that holds them}, see build.tex_*
+    levers: CollectionProperty(type=DDM_Lever)
+    lever_pick: IntProperty(min=0)
+    tex_id: StringProperty(name="Livery id", description="1 to 20 small letters, figures, _ or -. Players' saves keep it: never change it once you have shared the mod", maxlen=20, default="my_paint")
+    tex_name: StringProperty(name="Livery name", description="What the game's PAINT list shows, 1 to 40 letters", maxlen=40, default="My paint")
+    tex_mapping: EnumProperty(name="Pictures wrap by", items=[("uv", "The model's UV map", "The first UV set of the model"), ("box", "Boxes", "Projected from each part's own sides: for a model without a UV map")], get=tex_mapping_get, set=tex_mapping_set)
+    tex_tile: FloatProperty(name="One picture covers (m)", description="Box mapping only: how many metres one picture covers, 0.05 to 20", get=tex_tile_get, set=tex_tile_set, min=.05, max=20, precision=2, unit="LENGTH")
+    tex_normal: EnumProperty(name="Normal pictures are", items=[("opengl", "OpenGL", "As glTF and Blender make them"), ("directx", "DirectX", "Green channel the other way round")], get=tex_normal_get, set=tex_normal_set)
+    deck: EnumProperty(name="Machines can drive onto it", items=[("AUTO", "Let the game decide", "A vehicle with ramps or tie-down rings is a deck, any other is not. Nothing is written"),
+                                                                ("YES", "Yes", "Other machines can be driven onto its back and chained down"), ("NO", "No", "Not even with ramps or rings")], default="AUTO", update=touch)
     manifest: StringProperty()
     preview: StringProperty(name="Own picture", description="A PNG for the mod list. Leave it empty and the add-on takes one, 1024 x 512 is best", subtype="FILE_PATH")
     old_picture: StringProperty()
     keep_picture: BoolProperty(name="Keep the mod's own picture", default=False)
     show_lines: BoolProperty(name="Show markings", default=True, update=lambda s, c: restep(s, c))
+    show_zones: BoolProperty(name="Show where Use works", description="Draws the places where the player presses Use on foot, what they reach and how big, and how far apart they must be. Sizes from the modding kit and from places seen in the game; the exact reach isn't published", default=True, update=lambda s, c: restep(s, c))
     seen: StringProperty()
     solid_fill: BoolProperty(name="See-through boxes", description="Fills the collision blocks and the dump area with colour. Off: only their edges", default=True, update=lambda s, c: restep(s, c))
     through: BoolProperty(name="Colour shows through other parts", description="The coloured wheels and cylinders always show, also behind other parts. Off: only where you can really see them", default=False, update=lambda s, c: restep(s, c))
@@ -426,7 +507,7 @@ class DDM_Scene(bpy.types.PropertyGroup):
     play_hooked: BoolProperty(name="Trailers hooked on at the start", description="Off: you back up to the first trailer yourself and press H", default=True)
 
 
-classes = (DDM_Sticker, DDM_Livery, DDM_Piece, DDM_Object, DDM_Problem, DDM_Mate, DDM_Scene)
+classes = (DDM_Sticker, DDM_Livery, DDM_Piece, DDM_Object, DDM_Lever, DDM_Problem, DDM_Mate, DDM_Scene)
 
 
 def register():

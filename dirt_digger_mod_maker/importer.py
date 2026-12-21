@@ -21,7 +21,7 @@ class ModError(Exception):
 
 
 def read_zip(path):
-    """(manifest, [sheets], {name: bytes of the models}, preview bytes or None, names of everything else)"""
+    """(manifest, [sheets], {name: bytes of the models}, preview bytes or None, names of everything else, {path: bytes of the pictures in textures/})"""
     try:
         with zipfile.ZipFile(path) as z:
             info = z.infolist()
@@ -60,7 +60,9 @@ def read_folder(z, names, pre):
         if isinstance(m, str) and m in names:
             models[m] = z.read(pre + m)
             used.add(m)
-    return man, sheets, models, z.read(pre + "preview.png") if "preview.png" in names else None, [n for n in names if n not in used]
+    tex = {n: z.read(pre + n) for n in names if n.startswith("textures/") and n.lower().endswith((".png", ".jpg", ".jpeg"))}
+    used |= set(tex)
+    return man, sheets, models, z.read(pre + "preview.png") if "preview.png" in names else None, [n for n in names if n not in used], tex
 
 
 def matrices(r):
@@ -126,6 +128,32 @@ def mesh_of(r, i, name, plain=False, turn=None):
     return me
 
 
+def read_lever(d, name, o):
+    """One lever of the sheet's levers into its settings. Returns what could not be taken."""
+    say = []
+    d.name, d.raw = name[:32], json.dumps(o)
+    k = o.get("keys")
+    if isinstance(k, list) and len(k) == 2 and all(isinstance(x, str) and len(x) <= 20 for x in k):
+        d.plus, d.minus = k
+    elif "keys" in o:
+        say.append("The keys of the lever \"%s\" are not usable and were left out." % name[:20])
+    p = o.get("pad")
+    ps = [p] if isinstance(p, str) else p if isinstance(p, list) else []
+    low = [x.lower() for x in ps if isinstance(x, str)]
+    if len(low) == 1 and (low[0] == "none" or low[0] in rules.LEVER_STICKS):
+        d.pad = low[0]
+    elif len(low) == 2 and all(x in rules.LEVER_PADS for x in low) and low[0] != low[1]:
+        d.pad, d.pad_a, d.pad_b = "PAIR", low[0], low[1]
+    elif "pad" in o:
+        say.append("The controller buttons of the lever \"%s\" are not usable and were left out." % name[:20])
+    d.invert = o.get("invert") is True
+    if str(o.get("mode")).lower() in ("hold", "press"):
+        d.mode = str(o["mode"]).lower()
+    if isinstance(o.get("label"), str):
+        d.label = o["label"][:32]
+    return say
+
+
 def open_any(scene, path):
     """Opens a mod of any kind this add-on can make into an empty scene. Returns things worth telling."""
     try:
@@ -164,21 +192,23 @@ def open_any(scene, path):
 
 def open_mod(scene, path, which=0):
     """Builds the vehicle of a mod zip into an empty scene. Returns things worth telling: [text]."""
-    man, sheets, models, png, rest = read_zip(path)
+    man, sheets, models, png, rest, tex = read_zip(path)
     q = sheets[min(which, len(sheets) - 1)]
     if q.get("kind") not in ("wheeled", "trailer"):
         raise ModError("This mod is a \"%s\". The add-on can open trucks, tractors and trailers" % str(q.get("kind"))[:30])
     if q.get("mesh") not in models:
         raise ModError("The vehicle's model is missing in this mod")
     try:
-        return _open(scene, man, q, glb.Reader(models[q["mesh"]]), png, rest, len(sheets))
+        if len(sheets) > 1:                                  # the pictures of the vehicle that is opened
+            tex = {k: b for k, b in tex.items() if k in rules.tex_files(q.get("textures"))}
+        return _open(scene, man, q, glb.Reader(models[q["mesh"]]), png, rest, len(sheets), tex)
     except glb.GlbError as e:
         raise ModError("This mod can't be opened: %s" % e)
     except (KeyError, IndexError, TypeError, AttributeError, ValueError) as e:
         raise ModError("This mod's spec sheet has something unexpected in it (%s: %s)" % (type(e).__name__, e))
 
 
-def _open(scene, man, q, r, png, rest, many):
+def _open(scene, man, q, r, png, rest, many, tex=None):
     say = []
     if many > 1:
         say.append("The mod holds %d vehicles, the first one was opened. Exporting writes only this one." % many)
@@ -227,8 +257,12 @@ def _open(scene, man, q, r, png, rest, many):
             up_ = W[i].to_3x3() @ Vector((0, 0, 1))
             d.away = up_.dot(Vector((-.6, 0, 1))) < 0
             d.column, d.center = (0, 0, -1 if d.away else 1), (0, 0, 0)
+        elif n == (q.get("hitch") or {}).get("jack_leg") and b.get("drawn") and b.get("parent"):
+            d.role = "JACKLEG"
         elif n == gate:
             d.role, d.gate, d.gate_max = "GATE", "GAME", min(150, max(10, bed["tailgate"].get("max_deg", 100)))
+            tg = bed["tailgate"]
+            d.gate_swing, d.gate_locked = "tail" if tg.get("swing") == "tail" else "free", tg.get("locked") is True
         elif b.get("drawn"):
             d.role = "NONE"
         elif n == bed.get("body"):
@@ -282,7 +316,11 @@ def _open(scene, man, q, r, png, rest, many):
         d.target, d.axis = c, p.get("axis", "y")
         lim = p.get("limits_deg") or [-180, 180]
         d.lo, d.hi, d.start = lim[0], lim[1], p.get("start_deg", 0)
-        x = {k: v for k, v in p.items() if k not in ("parent", "child", "axis", "limits_deg", "start_deg")}
+        x = {k: v for k, v in p.items() if k not in ("parent", "child", "axis", "limits_deg", "start_deg", "roll_deg")}
+        if isinstance(p.get("roll_deg"), (int, float)) and not isinstance(p.get("roll_deg"), bool):
+            d.roll_deg = min(30, max(0, p["roll_deg"]))
+        elif "roll_deg" in p:
+            x["roll_deg"] = p["roll_deg"]
         if n in ((q.get("ramps") or {}).get("pins") or ()):
             m = p.get("motor") or {}
             c.ddm.ramp, c.ddm.ramp_speed, c.ddm.ramp_nm = True, m.get("deg_per_s", 24), m.get("torque_nm", 0)
@@ -360,6 +398,7 @@ def _open(scene, man, q, r, png, rest, many):
         if q["hitch"].get("jack"):
             j = put("JACK", q["hitch"]["jack"])
             j.ddm.jack_travel = q["hitch"].get("jack_travel_m") or 0
+            j.ddm.jack_stow = min(.6, max(0, q["hitch"].get("jack_stow_m") or 0))
             if "jack_m" in q["hitch"]:
                 j.ddm.extra = json.dumps({"jack_m": q["hitch"]["jack_m"]})
     if q.get("tow"):
@@ -379,6 +418,7 @@ def _open(scene, man, q, r, png, rest, many):
         box.name = bed["node"]
         box.ddm.tail_lip = bed.get("tail_lip", 0)
         box.ddm.tail_open = (bed.get("tip") or {}).get("tail_open_deg", 6)
+        box.ddm.tip_control = "press" if (bed.get("tip") or {}).get("control") == "press" else "hold"
     if M.get("com"):
         rig.handle(scene, "COM", "Weight_centre", Vector(M["com"]), frame)
 
@@ -417,6 +457,14 @@ def _open(scene, man, q, r, png, rest, many):
     if q.get("shelf") in {i.identifier for i in s.bl_rna.properties["shelf"].enum_items}:
         s.shelf = q["shelf"]
     s.source, s.manifest = json.dumps(q), json.dumps(man)
+    for k, b in (tex or {}).items():
+        build.tex_put(scene, k, b)
+    if isinstance(q.get("deck"), bool):
+        s.deck = "YES" if q["deck"] else "NO"
+    lv = q.get("levers")
+    if isinstance(lv, dict) and all(isinstance(o, dict) for o in lv.values()):
+        for name, o in lv.items():
+            say += read_lever(s.levers.add(), name, o)
     s.drive = "OWN"
     e, su, br = M.get("engine") or {}, M.get("suspension") or {}, M.get("brake_nm") or {}
     if isinstance(e, dict) and s.kind == "wheeled":

@@ -28,6 +28,32 @@ def focus_of(v):
     return {w for w in W if abs(wheel_centre(w).x - x) <= .25}
 
 
+ZONE = {"ok": GREEN, "warn": RED, "info": BLUE}
+
+
+def outline(z):
+    """The line pieces (two points each) that draw one item of zones.zones."""
+    if z["shape"] == "disc" and z["radius"] > 0:
+        c, r = z["centre"], z["radius"]
+        P = [Vector((c.x + r * math.cos(k * math.pi / 20), c.y + r * math.sin(k * math.pi / 20), c.z)) for k in range(41)]
+    else:
+        P = z["points"]
+    return [p for a, b in zip(P, P[1:]) for p in (a, b)]
+
+
+def shown(scene, v, on, picked):
+    """The items of zones.zones to draw: all of them in step 5, the ramps in step 3, and the ones of whatever is selected."""
+    s = scene.ddm
+    if not getattr(s, "show_zones", True) or s.mod != "VEHICLE" or s.playtest:
+        return []
+    some = s.step == "PLACES" and "PLACE" in on or s.step == "MOVE" and "HINGE" in on
+    hot = v.role("HITCH", "JACK", "WINCH", "TOW", "EXIT", "TIE", "HINGE") + [o for o in v.role("MOVING") if o.ddm.ramp]
+    if not some and not any(picked(o) for o in hot):
+        return []
+    from . import zones
+    return [z for z in zones.zones(scene, v) if some and (s.step == "PLACES" or z["kind"] == "ramp") or any(picked(o) for o in z["objects"])]
+
+
 def lines(scene):
     """([(colour, thickness, [points, two per line])], [([points, the nearest one is used], text, colour, [what a click on it selects, one for each point])]): what the step needs, and what is selected."""
     v, L, T = Vehicle(scene), [], []
@@ -180,17 +206,20 @@ def lines(scene):
         c = v.com_all()
         L.append((YELLOW, 2.5, [c - Vector((.25, 0, 0)), c + Vector((.25, 0, 0)), c - Vector((0, .25, 0)), c + Vector((0, .25, 0)), c - Vector((0, 0, .25)), c + Vector((0, 0, .25)), c, Vector((c.x, c.y, 0))]))
         T.append(([c], "Middle of all weight", YELLOW, [v.one("COM") or v.frame]))
+    Z = shown(scene, v, on, picked)                          # where Use works, with the sizes the game uses
+    covered = {o for z in Z for o in z["objects"]}
+    for z in Z:
+        col = ZONE[z["colour"]]
+        pts = outline(z)
+        if pts:
+            L.append((col, 2.5 if z["colour"] == "warn" else 2 if z["kind"] in ("use", "ramp", "chain") else 1.5, pts))
+        if z["label"] and z["objects"]:
+            T.append((z["at"], z["label"], col, [z["objects"][0]] * len(z["at"])))
     for role, t in (("SEAT", "Seat"), ("CAM", "Driver's camera"), ("EXIT", "Exit point"), ("HITCH", "Coupling"), ("JACK", "Support leg"), ("TOW", "Tow point"), ("WINCH", "Winch"), ("LOAD", "Dump area %.1f m³" % v.volume())):
         o = v.one(role)
-        if o and (view.OF[role] in on or picked(o)):
+        if o and o not in covered and (view.OF[role] in on or picked(o)):
             T.append(([o.matrix_world.translation.copy()], t, GREEN, [o]))
-    w = v.one("WINCH")
-    if picked(w):                                            # as far as the rope reaches
-        p = w.matrix_world.translation
-        C = [Vector((p.x + w.ddm.winch_rope * math.cos(k * math.pi / 32), p.y + w.ddm.winch_rope * math.sin(k * math.pi / 32), .02)) for k in range(65)]
-        L.append((GREEN, 2, [C[k + j] for k in range(0, 64, 2) for j in (0, 1)]))
-        T.append(([C[32], C[0], C[16], C[48]], "The rope reaches %.0f m" % w.ddm.winch_rope, GREEN, [w] * 4))
-    ties = [o for o in v.role("TIE") if "PLACE" in on or picked(o)]
+    ties = [o for o in v.role("TIE") if ("PLACE" in on or picked(o)) and o not in covered]
     if ties:
         T.append(([o.matrix_world.translation.copy() for o in ties], "Tie-down rings (%d)" % len(v.role("TIE")), GREEN, ties))
     lamps = {}

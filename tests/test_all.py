@@ -1159,6 +1159,28 @@ def t_menu():
     take()
     bpy.ops.ddm.block_hull(what="OWN")
     take()
+    # kit 7: pictures, levers of their own, a steering hinge that rolls
+    import struct, zlib
+    bpy.ops.ddm.template(kind="TIPPER")
+    sc = bpy.context.scene
+    raw = b"".join(b"\x00" + b"\x80\x20\x20" * 8 for _ in range(8))
+    ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    one = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+    for layer, kind, lid in (("base", "color", ""), ("base", "roughness", ""), ("wear", "color", ""), ("dirt", "color", ""), ("livery", "color", "blue")):
+        build.tex_add(sc, layer, kind, "p.png", one, -1, lid, "Blue")
+    sc.ddm.tex_mapping = "box"
+    bpy.ops.ddm.lever_add(name="mast")
+    bpy.ops.ddm.lever_add(name="aux1")
+    sc.ddm.levers[0].pad = "left_x"
+    sc.ddm.levers[1].pad = "PAIR"
+    pick(Vehicle(sc).frame)
+    take()
+    adt = os.path.join(boot.KIT7, "examples", "packs", "example_adt.zip")
+    if os.path.exists(adt):
+        bpy.ops.ddm.open_mod(filepath=adt)
+        sc = bpy.context.scene
+        pick(Vehicle(sc).bends().ddm.target)
+        take()
     want = set(re.findall(r'"(ddm\.[a-z_]+)"', src)) - {"ddm.own", "ddm.playtest_stop", "ddm.play_tap", "ddm.fix_all", "ddm.folder", "ddm.official", "ddm.fix", "ddm.rest", "ddm.crew_add", "ddm.crew_zip", "ddm.check", "ddm.place", "ddm.width"}
     ok("every button of the menu is in the panel", not want - seen_ops, want - seen_ops)
     names = set(re.findall(r'\.prop\([a-z_.()]+, "([a-z_0-9]+)"', src)) - {"folded", "keep_picture", "menu", "side", "bar", "big", "wide", "pose_back", "play_ready", "ui_scale"}
@@ -1826,7 +1848,7 @@ def t_livery():
     with zipfile.ZipFile(g) as z:
         B = {n: z.read(n) for n in z.namelist()}
     ok("opened again it is the same", set(A) == set(B) and all(not diff(json.loads(A[n]), json.loads(B[n])) if n.endswith(".json") else n == "preview.png" or A[n] == B[n] for n in A), sorted(set(A) ^ set(B)))
-    kit = os.path.join(boot.PROJECT, "modding-kit-v6", "examples", "example_liveries")
+    kit = os.path.join(boot.HOME, "modding-kit-v7", "examples", "example_liveries")
     f = os.path.join(boot.OUT, "kit_liveries.zip")
     with zipfile.ZipFile(f, "w") as z:
         for r, _, fs in os.walk(kit):
@@ -1916,7 +1938,7 @@ def t_blocks():
     with zipfile.ZipFile(g) as z:
         B = {n: z.read(n) for n in z.namelist()}
     ok("opened again it is the same", set(A) == set(B) and not [n for n in A if n.endswith(".json") and diff(json.loads(A[n]), json.loads(B[n]))], [diff(json.loads(A[n]), json.loads(B[n])) for n in A if n.endswith(".json") and n in B])
-    kit = os.path.join(boot.PROJECT, "modding-kit-v6", "examples", "example_construction")
+    kit = os.path.join(boot.HOME, "modding-kit-v7", "examples", "example_construction")
     f = os.path.join(boot.OUT, "kit_blocks.zip")
     with zipfile.ZipFile(f, "w") as z:
         for r, _, fs in os.walk(kit):

@@ -386,12 +386,201 @@ def _ram_mesh(me, kind, size, t, rod, e):
     b.write(me)
 
 
+# ---------------------------------------------------------------- the machine's pictures
+# They live inside the .blend as text blocks (the picture as base64), so they survive saving and opening. s.tex_files lists them: {path: [text name, bytes, width, height]}.
+def tex_list(scene):
+    try:
+        d = json.loads(scene.ddm.tex_files) if scene.ddm.tex_files else {}
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def tex_put(scene, path, data):
+    """Keeps one picture file with the vehicle (replacing the one of that path)."""
+    reg = tex_list(scene)
+    t = bpy.data.texts.get(reg[path][0]) if path in reg else None
+    if t is None:
+        t = bpy.data.texts.new("DDM picture " + path[-45:])
+        t.use_fake_user = True
+    t.from_string(base64.b64encode(data).decode("ascii"))
+    w, h = rules.image_size(data) or (0, 0)
+    reg[path] = [t.name, len(data), w, h]
+    scene.ddm.tex_files = json.dumps(reg)
+
+
+def tex_get(scene, path):
+    """The bytes of a kept picture, or None."""
+    e = tex_list(scene).get(path)
+    t = bpy.data.texts.get(e[0]) if e else None
+    return base64.b64decode(t.as_string()) if t is not None else None
+
+
+def tex_drop(scene, path):
+    reg = tex_list(scene)
+    e = reg.pop(path, None)
+    t = bpy.data.texts.get(e[0]) if e else None
+    if t is not None and not any(x[0] == e[0] for x in reg.values()):
+        bpy.data.texts.remove(t)
+    scene.ddm.tex_files = json.dumps(reg) if reg else ""
+
+
+def tex_all(scene):
+    """{path: bytes} of every kept picture."""
+    return {p: b for p in tex_list(scene) for b in [tex_get(scene, p)] if b is not None}
+
+
+def tex_block(scene):
+    """The sheet's textures block, as it is now ({} when there is none)."""
+    try:
+        q = json.loads(scene.ddm.source) if scene.ddm.source else {}
+    except ValueError:
+        q = {}
+    b = q.get("textures") if isinstance(q, dict) else None
+    return b if isinstance(b, dict) else {}
+
+
+def tex_set_block(scene, block):
+    """Writes the textures block back into the kept sheet. An empty one takes it out."""
+    q = json.loads(scene.ddm.source) if scene.ddm.source else {}
+    if block:
+        q["textures"] = block
+    else:
+        q.pop("textures", None)
+    scene.ddm.source = json.dumps(q) if q else ""
+    mine = set(rules.tex_files(block))                       # a picture nothing names any more goes
+    for p in list(tex_list(scene)):
+        if p not in mine:
+            tex_drop(scene, p)
+
+
+TEX_NAMES = {"color": "colour", "roughness": "roughness", "metallic": "metallic", "normal": "normal"}
+
+
+def tex_name(scene, filename, kind):
+    """A picture's name inside the mod: textures/<a-z 0-9 _ ->.png or .jpg, one nobody uses yet."""
+    base, ext = os.path.splitext(os.path.basename(filename))
+    ext = ".jpg" if ext.lower() in (".jpg", ".jpeg") else ".png"
+    base = re.sub(r"[^a-z0-9_-]+", "_", base.lower()).strip("_")[:40] or kind
+    have, n, k = set(tex_list(scene)), "textures/%s%s" % (base, ext), 2
+    while n in have:
+        n, k = "textures/%s_%d%s" % (base, k, ext), k + 1
+    return n
+
+
+def tex_add(scene, layer, kind, filename, data, index=-1, lid="", title=""):
+    """Puts one picture into the machine's textures: layer base, wear, dirt or livery, kind color, roughness, metallic or normal. Raises ValueError with plain words."""
+    if rules.image_size(data) is None:
+        raise ValueError("That is not a PNG or JPEG picture")
+    b = json.loads(json.dumps(tex_block(scene)))
+    if layer == "livery":
+        L = b.setdefault("liveries", [])
+        if index < 0:
+            lid, title = lid.strip(), title.strip()
+            if not rules.TEX_ID.match(lid):
+                raise ValueError("The livery id needs 1 to 20 of a-z 0-9 _ -")
+            if not 1 <= len(title) <= 40:
+                raise ValueError("The livery needs a name of 1 to 40 letters")
+            if any(isinstance(x, dict) and x.get("id") == lid for x in L):
+                raise ValueError("There is a livery with the id \"%s\" already" % lid)
+            if len(L) >= rules.TEX_MAX_LIVERIES:
+                raise ValueError("A machine has %d liveries at most" % rules.TEX_MAX_LIVERIES)
+            L.append({"id": lid, "name": title})
+            index = len(L) - 1
+        elif index >= len(L) or not isinstance(L[index], dict):
+            raise ValueError("That livery isn't there")
+        d = L[index]
+    else:
+        if layer != "base" and not isinstance(b.get("base"), dict):
+            raise ValueError("Add the machine's own colour picture first")
+        if layer == "base" and kind != "color" and not (isinstance(b.get("base"), dict) and b["base"].get("color")):
+            raise ValueError("Add the colour picture of the machine first")
+        d = b.setdefault(layer, {})
+    path = tex_name(scene, filename, kind)
+    d[kind] = path
+    tex_put(scene, path, data)
+    tex_set_block(scene, b)
+    return path
+
+
+def tex_remove(scene, layer, kind="", index=-1):
+    """Takes a layer, one picture of it or a livery away. The base colour takes everything with it."""
+    b = json.loads(json.dumps(tex_block(scene)))
+    if layer == "all" or layer == "base" and (not kind or kind == "color"):
+        b = {}
+    elif layer == "livery":
+        L = b.get("liveries")
+        if isinstance(L, list) and 0 <= index < len(L):
+            if kind and kind != "color" and isinstance(L[index], dict):
+                L[index].pop(kind, None)
+            else:
+                del L[index]
+            if not L:
+                b.pop("liveries", None)
+    elif isinstance(b.get(layer), dict):
+        if kind and kind != "color":
+            b[layer].pop(kind, None)
+        else:
+            b.pop(layer, None)
+    tex_set_block(scene, b)
+
+
+def leg_to_jack(scene, o):
+    """Puts the zero point of a mesh object at the support leg place. What you see stays where it is."""
+    j = Vehicle(scene).one("JACK")
+    if j is None:
+        return
+    M = o.matrix_world.copy()
+    kids = [(c, c.matrix_world.copy()) for c in o.children]
+    d = M.inverted() @ j.matrix_world.translation
+    if o.data.users > 1:
+        o.data = o.data.copy()
+    o.data.transform(Matrix.Translation(-d))
+    o.data.update()
+    o.matrix_world = M @ Matrix.Translation(d)
+    for c, m in kids:
+        c.matrix_world = m
+    bpy.context.view_layer.update()
+
+
+def carry(dst, src, skip=()):
+    """Whatever an opened sheet had in a part that this add-on writes itself: it stays."""
+    if isinstance(src, dict):
+        for k, x in src.items():
+            if k not in dst and k not in skip:
+                dst[k] = x
+    return dst
+
+
+def lever_sheet(d):
+    """One lever of the sheet's levers, out of its settings."""
+    try:
+        o = json.loads(d.raw) if d.raw else {}
+    except ValueError:
+        o = {}
+    for k in ("keys", "pad", "invert", "mode", "label"):
+        o.pop(k, None)
+    if d.plus.strip() or d.minus.strip():
+        o["keys"] = [d.plus.strip(), d.minus.strip()]
+    if d.pad == "PAIR":
+        o["pad"] = [d.pad_a, d.pad_b]
+    elif d.pad != "DEFAULT":
+        o["pad"] = d.pad
+        if d.invert and d.pad != "none":
+            o["invert"] = True
+    if d.mode != "DEFAULT":
+        o["mode"] = d.mode
+    if d.label.strip():
+        o["label"] = d.label.strip()
+    return o
+
+
 # ---------------------------------------------------------------- the pack
 class Pack:
     """The finished vehicle in memory."""
     def __init__(self):
         self.sheet, self.manifest, self.shapes, self.blocks, self.matrix, self.places, self.parent = {}, {}, {}, {}, {}, {}, {}
-        self.object, self.names, self.v = {}, {}, None
+        self.object, self.names, self.v, self.scene = {}, {}, None, None
 
 
 def place_name(v, o, prefix):
@@ -414,7 +603,7 @@ def compile_scene(scene, meshes=True, squeeze=True):
     if v.frame is None:
         raise ValueError("There is no frame yet")
     p = Pack()
-    p.v = v
+    p.v, p.scene = v, scene
     src = json.loads(s.source) if s.source else {}
     names = p.names
     for o in v.parts():
@@ -472,6 +661,9 @@ def compile_scene(scene, meshes=True, squeeze=True):
         pin_name[o] = n
         place(h, n, names[v_owner(v, h) or v.frame])
         x = extra(h)
+        x.pop("roll_deg", None)
+        if h.ddm.roll_deg > 1e-4 or "roll_deg" in ((src.get("pins") or {}).get(n) or {}):
+            x["roll_deg"] = rnd(h.ddm.roll_deg, 1)
         if o.ddm.ramp:
             x["motor"] = dict(x.get("motor") or {}, **ramp_motor(v, o, h, x.get("motor") or {}))
         elif (x.get("motor") or {}).get("lever") == "ramps":
@@ -560,10 +752,16 @@ def compile_scene(scene, meshes=True, squeeze=True):
         h = v.one("HITCH")
         sheet["hitch"] = {"node": spot(h, "HITCH_"), "type": h.ddm.hitch}
         j = v.one("JACK")
+        old = src.get("hitch") if isinstance(src.get("hitch"), dict) else {}
         if j:
             sheet["hitch"].update(jack=spot(j, "JACK_"), jack_m=extra(j).get("jack_m", rnd(min(1.5, max(0, j.matrix_world.translation.z)), 2)))
             if j.ddm.jack_travel > .001:
                 sheet["hitch"]["jack_travel_m"] = rnd(j.ddm.jack_travel, 2)
+            if j.ddm.jack_stow > .001 or "jack_stow_m" in old:
+                sheet["hitch"]["jack_stow_m"] = rnd(j.ddm.jack_stow, 2)
+            if v.one("JACKLEG"):
+                sheet["hitch"]["jack_leg"] = names[v.one("JACKLEG")]
+        carry(sheet["hitch"], old, ("node", "type", "jack", "jack_m", "jack_travel_m", "jack_stow_m", "jack_leg"))
     w = v.one("WINCH")
     if w:
         sheet["winch"] = {"node": spot(w, "WINCH_"), "pull_kn": rnd(w.ddm.winch_kn, 1), "rope_m": rnd(w.ddm.winch_rope, 1), "speed_mps": rnd(w.ddm.winch_speed, 2)}
@@ -590,16 +788,32 @@ def compile_scene(scene, meshes=True, squeeze=True):
             lim = v.hinge(b[4]).ddm
             mx = max(abs(lim.lo), abs(lim.hi))
             bed["tip"] = {"pin": pin_name[b[4]], "lever": lv, "max_deg": rnd(min(60, max(5, mx)), 1), "tail_open_deg": rnd(min(box.ddm.tail_open, max(1, mx)), 1)}
+            oldtip = (src.get("bed") or {}).get("tip") if isinstance(src.get("bed"), dict) else None
+            if box.ddm.tip_control != "hold" or isinstance(oldtip, dict) and "control" in oldtip:
+                bed["tip"]["control"] = box.ddm.tip_control
+            carry(bed["tip"], oldtip, ("pin", "lever", "max_deg", "tail_open_deg", "control"))
         g = next((o for o in v.role("GATE") if o.ddm.gate == "GAME" and v.parent_part(o) is b[4]), None)
+        oldbed = src.get("bed") if isinstance(src.get("bed"), dict) else {}
         if g:
             bed["tailgate"] = {"body": names[g], "max_deg": rnd(g.ddm.gate_max, 0)}
+            oldgate = oldbed.get("tailgate") if isinstance(oldbed.get("tailgate"), dict) else {}
+            if g.ddm.gate_swing != "free" or "swing" in oldgate:
+                bed["tailgate"]["swing"] = g.ddm.gate_swing
+            if g.ddm.gate_locked or "locked" in oldgate:
+                bed["tailgate"]["locked"] = bool(g.ddm.gate_locked)
+            carry(bed["tailgate"], oldgate, ("body", "max_deg", "swing", "locked"))
+        carry(bed, oldbed, ("node", "body", "length", "width", "height", "tail_lip", "tip", "tailgate"))
         sheet["bed"] = bed
+    if s.deck != "AUTO":
+        sheet["deck"] = s.deck == "YES"
+    if len(s.levers):
+        sheet["levers"] = {d.name.strip(): lever_sheet(d) for d in s.levers if d.name.strip()}
     if s.kind == "wheeled":
         d = rules.DRIVES.get(s.drive)
         sheet["sound"] = src.get("sound") or {"engine": "pickup", "pitch": d["pitch"] if d else 1.0}
     for k, x in src.items():                                 # whatever an opened mod had that this panel doesn't know
         if k not in sheet and k not in ("pins", "cylinders", "lamps", "tow", "bed", "hitch", "seat", "system_pressure", "pump_flow", "fuel_tank_l", "controls", "sound",
-                                           "steering_wheel", "ramps", "winch", "tiedowns"):
+                                           "steering_wheel", "ramps", "winch", "tiedowns") and not (k == "deck" and isinstance(x, bool)) and not (k == "levers" and isinstance(x, dict) and all(isinstance(e, dict) for e in x.values())):
             sheet[k] = x
     p.sheet = sheet
 
@@ -823,6 +1037,8 @@ def zip_bytes(p, png=None):
         z.writestr("meshes/%s.glb" % i, glb_bytes(p))
         if png:
             z.writestr("preview.png", png)
+        for path, data in (tex_all(p.scene) if p.scene is not None else {}).items():
+            z.writestr(zipfile.ZipInfo(path, (1980, 1, 1, 0, 0, 0)), data, zipfile.ZIP_STORED)
     return f.getvalue()
 
 

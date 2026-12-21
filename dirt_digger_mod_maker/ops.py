@@ -13,7 +13,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import build, check, importer, live, moving, rig, rules, solid, templates, view
+from . import blendopen, build, check, importer, live, moving, rig, rules, solid, templates, view
 from .model import GEOMETRY, Vehicle, owner, wheel_centre
 from .moving import Posing
 from .shapes import attach, world_of
@@ -213,6 +213,58 @@ class DDM_OT_open(Base, bpy.types.Operator):
             self.report({"WARNING"}, t)
         sc.ddm.last_file = ""
         self.report({"INFO"}, "Opened %s. Share changed mods only if they are yours or you may" % sc.ddm.name)
+        return {"FINISHED"}
+
+
+class DDM_OT_open_blend(Base, bpy.types.Operator):
+    """Opens a .blend of a mod the way it is modelled: parts, hinges, cylinders, wheels and places show up right away"""
+    bl_idname = "ddm.open_blend"
+    bl_label = "Open a .blend"
+    filepath: StringProperty(subtype="FILE_PATH")
+    filter_glob: StringProperty(default="*.blend", options={"HIDDEN"})
+    front: EnumProperty(name="Which way does the front face", items=[("AUTO", "Find it for me", "Looked up from the wheels, the seat and the lamps"), ("-y", "-Y (Blender's front view)", ""), ("+x", "+X", ""), ("+y", "+Y", ""), ("-x", "-X", "")], default="AUTO")
+
+    def invoke(self, context, event):
+        if not self.filepath:
+            self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), "") if bpy.data.filepath else ""
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        live.quiet(True)
+        try:
+            prep = blendopen.prepare(self.filepath, self.front)
+        except importer.ModError as e:
+            self.report({"ERROR"}, "%s." % str(e).rstrip("."))
+            return {"CANCELLED"}
+        finally:
+            live.quiet(False)
+        sc, was = bpy.data.scenes.new(prep.name or "Mod"), context.window.scene if context.window else None
+        sc.unit_settings.system = "METRIC"
+        if context.window:
+            context.window.scene = sc
+        live.quiet(True)
+        try:
+            say = blendopen.build(sc, prep)
+        except importer.ModError as e:
+            for o in list(sc.objects):
+                bpy.data.objects.remove(o, do_unlink=True)
+            if was:
+                context.window.scene = was
+            bpy.data.scenes.remove(sc)
+            self.report({"ERROR"}, "%s." % str(e).rstrip("."))
+            return {"CANCELLED"}
+        finally:
+            live.quiet(False)
+        refresh(sc)
+        look_at(context)
+        view.tidy(context)
+        for t in say:
+            self.report({"WARNING"}, t)
+        sc.ddm.last_file = ""
+        self.report({"INFO"}, "Opened %s. Share changed mods only if they are yours or you may" % sc.ddm.name)
+        for t in reversed(prep.info):                        # what was found, and last what was guessed
+            self.report({"INFO"}, t)
         return {"FINISHED"}
 
 
@@ -1090,6 +1142,155 @@ class DDM_OT_folder(bpy.types.Operator):
         f = context.scene.ddm.last_file
         if f and os.path.isdir(os.path.dirname(f)):
             bpy.ops.wm.path_open(filepath=os.path.dirname(f))
+        return {"FINISHED"}
+
+
+# ---------------------------------------------------------------- pictures, levers, support leg (kit 7)
+LAYERS = [("base", "Machine", ""), ("wear", "Wear", ""), ("dirt", "Dirt", ""), ("livery", "Livery", "")]
+KINDS = [("color", "Colour", ""), ("roughness", "Roughness", ""), ("metallic", "Metallic", ""), ("normal", "Normal", "")]
+
+
+class DDM_OT_tex_add(Vehicled, bpy.types.Operator):
+    """Puts a PNG or JPEG picture on the machine, or takes another one in its place. The picture is kept inside the .blend and goes into the mod"""
+    bl_idname = "ddm.tex_add"
+    bl_label = "Add a picture"
+    layer: EnumProperty(items=LAYERS, options={"HIDDEN"})
+    kind: EnumProperty(items=KINDS, default="color", options={"HIDDEN"})
+    index: IntProperty(default=-1, options={"HIDDEN"})
+    filepath: StringProperty(subtype="FILE_PATH")
+    filter_glob: StringProperty(default="*.png;*.jpg;*.jpeg", options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        s = context.scene.ddm
+        try:
+            with open(bpy.path.abspath(self.filepath), "rb") as fh:
+                data = fh.read(rules.TEX_MAX_BYTES + 1)
+        except OSError:
+            self.report({"ERROR"}, "That file can't be read")
+            return {"CANCELLED"}
+        if len(data) > rules.TEX_MAX_BYTES:
+            self.report({"ERROR"}, "That picture is over 48 MB, the game takes no bigger one")
+            return {"CANCELLED"}
+        try:
+            n = build.tex_add(context.scene, self.layer, self.kind, self.filepath, data, self.index, s.tex_id, s.tex_name)
+        except ValueError as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        refresh(context.scene)
+        self.report({"INFO"}, "Kept as %s" % n)
+        return {"FINISHED"}
+
+
+class DDM_OT_tex_remove(Vehicled, bpy.types.Operator):
+    """Takes this picture, layer or livery off the machine"""
+    bl_idname = "ddm.tex_remove"
+    bl_label = "Remove"
+    layer: StringProperty(options={"HIDDEN"})
+    kind: StringProperty(options={"HIDDEN"})
+    index: IntProperty(default=-1, options={"HIDDEN"})
+
+    def execute(self, context):
+        build.tex_remove(context.scene, self.layer, self.kind, self.index)
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+class DDM_OT_tex_materials(Vehicled, bpy.types.Operator):
+    """Chooses which paints get the pictures"""
+    bl_idname = "ddm.tex_materials"
+    bl_label = "Which paints"
+    what: EnumProperty(items=[("ALL", "Every paint", ""), ("SELECTED", "The paints of what I selected", "")], options={"HIDDEN"})
+
+    def execute(self, context):
+        b = json.loads(json.dumps(build.tex_block(context.scene)))
+        if not b:
+            return {"CANCELLED"}
+        if self.what == "ALL":
+            b.pop("materials", None)
+        else:
+            names = []
+            for o in context.selected_objects:
+                for m in (q.material for q in o.material_slots if q.material):
+                    if rules.finish(m.name)[0] == "PAINT" and m.name not in names:
+                        names.append(m.name)
+            if not names:
+                self.report({"WARNING"}, "Select an object with paint on it first")
+                return {"CANCELLED"}
+            b["materials"] = names[:rules.TEX_MAX_MATERIALS]
+        build.tex_set_block(context.scene, b)
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+class DDM_OT_lever_add(Vehicled, bpy.types.Operator):
+    """Gives a lever keys of its own"""
+    bl_idname = "ddm.lever_add"
+    bl_label = "+ Lever"
+    name: StringProperty(default="aux1", options={"HIDDEN"})
+
+    def execute(self, context):
+        s = context.scene.ddm
+        if len(s.levers) >= rules.MAX_LEVERS:
+            self.report({"WARNING"}, "The game takes %d levers with their own keys" % rules.MAX_LEVERS)
+            return {"CANCELLED"}
+        d = s.levers.add()
+        d.name = self.name
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+class DDM_OT_lever_remove(Vehicled, bpy.types.Operator):
+    """Takes this lever's own keys away: it goes back to the table's"""
+    bl_idname = "ddm.lever_remove"
+    bl_label = "Remove"
+    index: IntProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        s = context.scene.ddm
+        if 0 <= self.index < len(s.levers):
+            s.levers.remove(self.index)
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+class DDM_OT_jack_leg(Vehicled, bpy.types.Operator):
+    """Makes the selected model the support leg that slides: the inner tube and foot, drawn as a part of its own. Its zero point goes to the support leg place"""
+    bl_idname = "ddm.jack_leg"
+    bl_label = "Make the leg a moving part"
+    undo: BoolProperty(default=False, options={"HIDDEN"})
+
+    def execute(self, context):
+        sc = context.scene
+        v = Vehicle(sc)
+        if self.undo:
+            for o in v.role("JACKLEG"):
+                o.ddm.role = "NONE"
+            refresh(sc)
+            return {"FINISHED"}
+        j = v.one("JACK")
+        o = context.active_object
+        if v.frame is None or j is None:
+            self.report({"WARNING"}, "Place the support leg first (step 5)")
+            return {"CANCELLED"}
+        if o is None or o.type not in GEOMETRY or o.ddm.role not in ("NONE", "JACKLEG") or not o.select_get():
+            self.report({"WARNING"}, "Select the leg's model first: the inner tube and foot")
+            return {"CANCELLED"}
+        for q in v.role("JACKLEG"):
+            if q is not o:
+                q.ddm.role = "NONE"
+        if o.parent is None:
+            attach(o, v.frame, o.matrix_world)
+        o.ddm.role = "JACKLEG"
+        build.leg_to_jack(sc, o)
+        if not o.name.startswith("JackLeg"):
+            o.name = "JackLeg"
+        refresh(sc)
+        only(context, [o])
+        self.report({"INFO"}, "\"%s\" slides with the support leg now. Keep the outer tube in the frame" % o.name)
         return {"FINISHED"}
 
 

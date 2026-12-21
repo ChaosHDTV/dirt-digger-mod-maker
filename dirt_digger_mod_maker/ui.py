@@ -128,6 +128,7 @@ def what_you_see(l, context):
                 r.operator("ddm.see", text=t).what = k
             c.prop(s, "solid_fill")
             if s.mod == "VEHICLE":
+                c.prop(s, "show_zones")
                 c.label(text="Coloured wheels and cylinders:")
                 r = c.row(align=True)
                 r.operator("ddm.see", text="Always", depress=s.through).what = "THROUGH"
@@ -175,13 +176,149 @@ def place_box(l, context, h):
         r = c.row(align=True)
         r.prop(context.scene.ddm, "rings")
         point_op(r, role, lamp, "ROWS", "Place in rows")
-    for k in {"WINCH": ("winch_kn", "winch_rope", "winch_speed"), "JACK": ("jack_travel",), "TOW": ("tow",), "HITCH": ("hitch",), "LAMP": ("lamp",)}.get(role, ()):
+    for k in {"WINCH": ("winch_kn", "winch_rope", "winch_speed"), "JACK": ("jack_travel", "jack_stow"), "TOW": ("tow",), "HITCH": ("hitch",), "LAMP": ("lamp",)}.get(role, ()):
         c.prop(d, k)
+    if role == "JACK":
+        jack_leg_box(c, context)
     c = l.column(align=True)
     point_op(c, role, lamp, "MODEL", "Put a ready model here")
     point_op(c, role, lamp, "LINK", "Use the model I selected")
     if d.partner:
         point_op(c, role, lamp, "FREE", "Let go of its model")
+
+
+def jack_leg_box(l, context):
+    """The support leg's inner tube and foot as a part of its own, so it slides when the leg is wound."""
+    leg = Vehicle(context.scene).one("JACKLEG")
+    l.separator()
+    if leg is not None:
+        l.label(text="Moving leg: \"%s\"" % leg.name, icon="CHECKMARK")
+        l.operator("ddm.jack_leg", text="Make it a detail again").undo = True
+    else:
+        l.operator("ddm.jack_leg", icon="CON_LOCLIKE")
+        wrap(l, "Select the leg's inner tube and foot first. It then slides down and up when the leg is wound. Keep the outer tube in the frame, and make the inner tube long enough to stay inside it. It counts as one of the 24 parts.", context, "INFO", 8)
+
+
+def deck_row(l, context):
+    """Can machines be driven onto this vehicle?"""
+    c = l.column(align=True)
+    c.prop(context.scene.ddm, "deck")
+    wrap(c, "A vehicle with ramps or tie-down rings is a deck by itself. Say yes for a flatbed that carries machines without them. The deck and the ramps need flat collision shapes where the wheels run.", context, "INFO", 8)
+
+
+def keys_table(l, context):
+    """The kit's table: which keys the game puts on a lever by its name."""
+    c = l.column(align=True)
+    for lever, other, keys, pad in rules.DEFAULT_KEYS:
+        c.label(text="%s: %s" % (lever, keys))
+        c.label(text="  also %s. Controller: %s" % (other, pad))
+    wrap(l, rules.MACHINE_KEYS, context, "INFO", 8)
+    wrap(l, "Two levers can't share a key: the first by name keeps it, the next go on spare keys with no stick (Insert / Delete, then the number pad).", context, "NONE", 8)
+
+
+def lever_box(l, context):
+    """A lever's own keys, pad and one-press mode."""
+    s = context.scene.ddm
+    wrap(l, "Give a lever keys of its own, or make it run to the end on one press (a light mast, outriggers). What you leave empty keeps the table's. Use the name the cylinders use: aux1, aux2, outriggers, mast ...", context, "NONE", 8)
+    for i, d in enumerate(s.levers):
+        q = l.box()
+        r = q.row(align=True)
+        r.prop(d, "name", text="")
+        r.operator("ddm.lever_remove", text="", icon="X").index = i
+        r = q.row(align=True)
+        r.prop(d, "plus", text="+")
+        r.prop(d, "minus", text="-")
+        q.prop(d, "pad")
+        if d.pad == "PAIR":
+            r = q.row(align=True)
+            r.prop(d, "pad_a", text="+")
+            r.prop(d, "pad_b", text="-")
+        elif d.pad in rules.LEVER_STICKS:
+            q.prop(d, "invert")
+        q.prop(d, "mode")
+        q.prop(d, "label")
+    r = l.row(align=True)
+    r.operator("ddm.lever_add", text="+ Lever", icon="ADD")
+    wrap(l, "Key names: a letter, Insert, Delete, Home, End, Up, Down, Left, Right, Comma, Period, NumPadEight ... Not W A S D Q E T G B X Z N C V M, Space, Page Up / Down, F keys, Esc or Tab. Up to 16 levers, and no key on two of them.", context, "INFO", 8)
+    t = fold(l, "ddm_key_table", "The game's own keys", True)
+    if t:
+        keys_table(t, context)
+
+
+def tex_row(l, b, layer, kind, text, index=-1):
+    """One picture of a layer: its file, and the buttons to take another or none."""
+    d = b.get(layer) if index < 0 else (b.get("liveries") or [])[index]
+    v = d.get(kind) if isinstance(d, dict) else None
+    r = l.row(align=True)
+    have = isinstance(v, str)
+    r.label(text="%s: %s" % (text, v[9:] if have and v.startswith("textures/") else v if have else "%g" % v if isinstance(v, (int, float)) and not isinstance(v, bool) else "none"))
+    q = r.operator("ddm.tex_add", text="", icon="FILEBROWSER")
+    q.layer, q.kind, q.index = layer, kind, index
+    if have or isinstance(v, (int, float)) and kind != "color":
+        q = r.operator("ddm.tex_remove", text="", icon="X")
+        q.layer, q.kind, q.index = layer, kind, index
+
+
+def pictures_box(l, context):
+    """Baked pictures instead of flat colours (kit 7, the sheet's textures)."""
+    sc = context.scene
+    s = sc.ddm
+    b, have = build.tex_block(sc), build.tex_list(sc)
+    wrap(l, "Pictures instead of flat colours. The game lays up to four layers over each other: the machine, its liveries (paints the player can swap), wear and dirt. Opened mods keep their pictures.", context, "NONE", 8)
+    wrap(l, "Limits: PNG or JPEG, each side 4 to 4096 and a power of two (256, 512, 1024, 2048, 4096), 48 MB a picture, 120 megapixels in all, 16 paints, 6 liveries, names a-z 0-9 _ -. A picture that breaks a rule is left out in the game, and the paint there stays flat.", context, "INFO", 8)
+    if not isinstance(b.get("base"), dict):
+        q = l.operator("ddm.tex_add", text="Add the machine's colour picture", icon="FILEBROWSER")
+        q.layer, q.kind, q.index = "base", "color", -1
+        if b:
+            wrap(l, "The pictures here have no colour picture for the machine, so the game leaves them out.", context, "ERROR", 8)
+        return
+    n = sum(x[1] for x in have.values())
+    mp = sum(x[2] * x[3] for x in have.values()) / 1e6
+    l.label(text="%d picture%s kept, %.1f MB, %.1f megapixels" % (len(have), "" if len(have) == 1 else "s", n / 1048576, mp), icon="IMAGE_DATA")
+    g = l.box()
+    g.label(text="Machine")
+    for k, t in (("color", "Colour"), ("roughness", "Roughness"), ("normal", "Normal")):
+        tex_row(g, b, "base", k, t)
+    if isinstance(b["base"].get("metallic"), (int, float)):
+        tex_row(g, b, "base", "metallic", "Metallic")
+    for layer, t in (("wear", "Wear"), ("dirt", "Dirt")):
+        g = l.box()
+        g.label(text="%s%s" % (t, "" if isinstance(b.get(layer), dict) else ": none"))
+        if isinstance(b.get(layer), dict):
+            tex_row(g, b, layer, "color", "Colour")
+            g.label(text="Shows %g of the full amount" % b[layer].get("amount", 1) if isinstance(b[layer].get("amount", 1), (int, float)) else "")
+            g.operator("ddm.tex_remove", text="Take away", icon="X").layer = layer
+        else:
+            q = g.operator("ddm.tex_add", text="Add a %s picture" % t.lower(), icon="ADD")
+            q.layer, q.kind = layer, "color"
+    L = b.get("liveries") if isinstance(b.get("liveries"), list) else []
+    g = l.box()
+    g.label(text="Liveries: %d of %d" % (len(L), rules.TEX_MAX_LIVERIES))
+    for i, x in enumerate(L):
+        if isinstance(x, dict):
+            c = g.box()
+            c.label(text="%s  (%s)" % (x.get("name"), x.get("id")), icon="COLOR")
+            tex_row(c, b, "livery", "color", "Colour", i)
+            tex_row(c, b, "livery", "roughness", "Roughness", i)
+            q = c.operator("ddm.tex_remove", text="Take away", icon="X")
+            q.layer, q.index = "livery", i
+    if len(L) < rules.TEX_MAX_LIVERIES:
+        g.prop(s, "tex_id")
+        g.prop(s, "tex_name")
+        q = g.operator("ddm.tex_add", text="Add a livery with this picture", icon="ADD")
+        q.layer, q.kind, q.index = "livery", "color", -1
+    c = l.column(align=True)
+    c.prop(s, "tex_mapping", expand=True)
+    if s.tex_mapping == "box":
+        c.prop(s, "tex_tile")
+    c.prop(s, "tex_normal", expand=True)
+    m = b.get("materials")
+    l.label(text="Pictures go on: %s" % (", ".join(str(x) for x in m)[:70] if isinstance(m, list) and m else "every paint"))
+    r = l.row(align=True)
+    r.operator("ddm.tex_materials", text="Every paint").what = "ALL"
+    r.operator("ddm.tex_materials", text="Paints of the selected").what = "SELECTED"
+    wrap(l, "Glass, lamps, mirrors, chrome and rubber never get pictures. The numbers for roughness, metallic and amount stay as they are in the sheet.", context, "NONE", 8)
+    l.operator("ddm.tex_remove", text="Remove all pictures", icon="TRASH").layer = "all"
 
 
 def places(l, context, E, add=True):
@@ -218,6 +355,7 @@ def ramp_ui(l, p):
         r = c.row(align=True)
         r.prop(p.ddm, "ramp_speed")
         r.prop(p.ddm, "ramp_nm")
+        deck_row(l, bpy.context)
 
 
 def dump_box(l, context):
@@ -329,6 +467,11 @@ def bed_box(l, v):
     r = l.row(align=True)
     r.operator("ddm.bed", text="Fixed", depress=bool(o.ddm.fixed)).tips = False
     r.operator("ddm.bed", text="Tips", depress=not o.ddm.fixed).tips = True
+    box = v.one("LOAD")
+    if box is not None and not o.ddm.fixed:
+        c = l.column(align=True)
+        c.prop(box.ddm, "tip_control")
+        wrap(c, "Trailers: how the keys tip it (Page Up / Page Down from the towing seat, or Use at its tail). Held: it moves while you hold the key and stops where you let go. A truck always works its bed on the lever, held.", bpy.context, "INFO", 8)
     if not v.role("TIE"):
         point_op(l, "TIE", "", "ROWS", "Add tie-down rings")
 
@@ -345,6 +488,9 @@ def hinge_box(l, v, cur):
     r.prop(h.ddm, "lo", text="From °")
     r.prop(h.ddm, "hi", text="To °")
     b.prop(h.ddm, "axis")
+    if h is v.bends():
+        b.prop(h.ddm, "roll_deg")
+        wrap(b, "Only for the hinge that bends an articulated machine: the frames roll against each other over a ridge or a rut, so each keeps its wheels on the ground. 0: they stay level to each other.", bpy.context, "INFO", 8)
     b.operator("ddm.pick", text="Click where it turns").what = "HINGE"
     b.prop(h.ddm, "model")
     if h.ddm.model:
@@ -360,6 +506,9 @@ def hinge_box(l, v, cur):
         b.prop(cur.ddm, "gate")
         if cur.ddm.gate == "GAME":
             b.prop(cur.ddm, "gate_max")
+            b.prop(cur.ddm, "gate_swing")
+            b.prop(cur.ddm, "gate_locked")
+            wrap(b, "The gate has a lock the player works from the seat (Z). Locked, the gate stays shut and the load stays in; unlocked, it swings open as the body comes up.", bpy.context, "INFO", 8)
             box = v.one("LOAD")
             if box:
                 b.prop(box.ddm, "tail_open", text="Opens when the bed tips past °")
@@ -391,6 +540,7 @@ def ram_box(l, v, r, o, context):
         q = fold(l, "ddm_ram_keys", "Keys and strength")
     if q and o in (a, a.ddm.partner):
         q.prop(d, "lever")
+        wrap(q, "Keys: %s." % rules.LEVERS[d.lever], context, "NONE", 8)
         q.prop(d, "seconds", text="Seconds all the way")
         q.prop(d, "flip")
         q.prop(d, "auto_size")
@@ -398,6 +548,10 @@ def ram_box(l, v, r, o, context):
         w.enabled = not d.auto_size
         w.prop(d, "bore")
         w.prop(d, "rod")
+    if o in (a, a.ddm.partner):
+        t = fold(l, "ddm_ram_table", "The game's own keys", True)
+        if t:
+            keys_table(t, context)
     q = fold(l, "ddm_ram_look", "Look and brackets", True) if o in (a, a.ddm.partner) else None
     if q:
         own = d.own_tube or d.own_rod
@@ -618,6 +772,11 @@ def item(l, context):
         wheel_box_ui(l, v, p)
         wheel_sliders(l, v)
         return
+    if k == "JACKLEG":
+        l.label(text="A moving support leg", icon="CON_LOCLIKE")
+        wrap(l, "It slides down and up with the support leg. Its zero point has to be at the support leg place (step 5).", context, "INFO", 8)
+        jack_leg_box(l, context)
+        return
     if k == "STEERWHEEL":
         c = l.column(align=True)
         c.prop(sc.ddm, "wheel_turns")
@@ -702,6 +861,7 @@ class DDM_PT_start(Side, bpy.types.Panel):
             c.scale_y = 1.4
             c.operator("ddm.template", icon="AUTO")
             c.operator("ddm.open_mod", icon="FILE_FOLDER")
+            c.operator("ddm.open_blend", icon="BLENDER")
             c.operator("ddm.scratch", icon="MOD_BUILD")
             c.operator("ddm.own", icon="MESH_MONKEY")
             return other_kinds(c, context)
@@ -782,6 +942,7 @@ class DDM_PT_new(Side, bpy.types.Panel):
         c = self.layout.column(align=True)
         c.operator("ddm.template", icon="AUTO")
         c.operator("ddm.open_mod", icon="FILE_FOLDER")
+        c.operator("ddm.open_blend", icon="BLENDER")
         c.operator("ddm.scratch", icon="MOD_BUILD")
         other_kinds(c, context)
 
@@ -841,6 +1002,9 @@ class DDM_PT_move(Step, bpy.types.Panel):
         bed_box(l, v)
         if not ps:
             wrap(l, "Nothing turns yet. Mark a tipping bed, a tailgate or a moving part in step 2 and its hinge appears by itself.", context)
+            c = fold(l, "ddm_levers", "Keys of my own", True)
+            if c:
+                lever_box(c, context)
             return
         n = 0
         for p in ps:                                         # the bottom of the view has room for six
@@ -877,6 +1041,9 @@ class DDM_PT_move(Step, bpy.types.Panel):
         if c:
             follow_box(c, context)
             c.prop(sc.ddm, "pressure")
+        c = fold(l, "ddm_levers", "Keys of my own", True)
+        if c:
+            lever_box(c, context)
 
 
 def axle_line(l, context, v, i, x, ax, open_):
@@ -1017,6 +1184,8 @@ class DDM_PT_places(Step, bpy.types.Panel):
             c = fold(l, "ddm_p_" + k, t)
             if c:
                 places(c, context, E)
+                if k == "load":
+                    deck_row(c, context)
 
 
 _icons = None
@@ -1065,6 +1234,9 @@ class DDM_PT_colours(Step, bpy.types.Panel):
         b = fold(l, "ddm_c_finish", "Surface: glass, mirror, wear")
         if b:
             finish_box(b, context)
+        b = fold(l, "ddm_c_pics", "Pictures (baked textures)", True)
+        if b:
+            pictures_box(b, context)
         b = fold(l, "ddm_c_own", "More colours", True)
         if b:
             r = b.row()
@@ -1345,7 +1517,7 @@ class DDM_PT_playing(Side, bpy.types.Panel):
         if st:
             r = l.row(align=True)
             r.operator("ddm.play_tap", text="Diff lock", icon="LOCKED" if st.car.lock else "UNLOCKED", depress=st.car.lock).key = "X"
-            r.operator("ddm.play_tap", text={"2WD": "Normal drive", "4WD": "4WD", "Low": "Low range"}[st.car.mode], icon="DRIVER").key = "G"
+            r.operator("ddm.play_tap", text=playtest.mode_text(st.car), icon="DRIVER").key = "G"
             q = [(k, t, on) for k, t, ok, on in (
                 ("N", {"ALL": "All wheels steer", "FRONT": "Front steers", "CRAB": "Crab steering"}[st.car.smode], st.car.modes(), st.car.smode != "ALL"),
                 ("Z", "Tailgate lock", any(x.bed and x.bed.gate for x in st.sim.train()), any(x.bed and x.bed.locked for x in st.sim.train())),

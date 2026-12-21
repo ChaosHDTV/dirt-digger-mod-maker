@@ -120,12 +120,15 @@ class Bed:
         t = b.get("tip") or {}
         self.tipped, self.pin = bool(t), t.get("pin")
         self.open_at, self.max = t.get("tail_open_deg", 6), t.get("max_deg", 45)
-        self.gate = (b.get("tailgate") or {}).get("body")
-        self.gate_max = (b.get("tailgate") or {}).get("max_deg", 100)
+        self.control, self.lever = t.get("control", "hold"), t.get("lever", "tip")       # how a trailer's keys tip it: "hold" or "press"
+        g = b.get("tailgate") or {}
+        self.gate = g.get("body")
+        self.gate_max = g.get("max_deg", 100)
+        self.swing = g.get("swing", "free")                  # "free": hangs free from the first degree; "tail": held shut until the bed tips past open_at
         self.nx, self.ny = max(6, int(round(self.L / .22))), max(4, int(round(self.W / .22)))
         self.dx, self.dy = self.L / self.nx, self.W / self.ny
         self.h = np.zeros((self.nx, self.ny))
-        self.locked = False                                  # the tailgate lock, key Z
+        self.locked = bool(g.get("locked")) and bool(self.gate)      # the tailgate lock, key Z; the sheet may start it locked
         self.version = 0
         self.out = []                                        # [(x, y in the bed, volume)] that fell out in the last frame
         self.X, self.Y = np.meshgrid((np.arange(self.nx) + .5) * self.dx, (np.arange(self.ny) + .5) * self.dy - self.W / 2, indexing="ij")
@@ -228,6 +231,7 @@ class Joint:
         self.lo, self.hi = math.radians(lo), math.radians(hi)
         self.th, self.om = math.radians(start), 0.0
         self.rams, self.game_gate = [], False
+        self.roll, self.roll_max = 0.0, 0.0                  # an articulated machine's frames roll against each other (rad)
         self.motor, self.goal, self.down = None, None, False
 
 
@@ -276,6 +280,8 @@ class Car:
             lo, hi = p.get("limits_deg") or (-180, 180)
             self.joint[p["child"]] = Joint(n, p["child"], p["parent"], M.to_3x3() @ AX[p.get("axis", "y")], M.translation.copy(), lo, hi, p.get("start_deg", 0))
             self.joint[p["child"]].motor = p.get("motor")
+            if abs(AX[p.get("axis", "y")].z) > .7:
+                self.joint[p["child"]].roll_max = math.radians(clamp(p.get("roll_deg") or 0, 0, 30))
         self.ramps = [j for j in self.joint.values() if j.motor and j.name in (s.get("ramps") or {}).get("pins", ())]
         self.smode, self.wound = "ALL", 0.0                  # which wheels steer; how far the support leg is wound up
         sw = s.get("steering_wheel")
@@ -313,6 +319,9 @@ class Car:
             if r.joint is not None:
                 r.joint.rams.append(r)
                 self.rams.append(r)
+        h = s.get("hitch") or {}
+        self.legbody, self.stow = h.get("jack_leg") if h.get("jack_leg") in B else None, clamp(h.get("jack_stow_m") or 0, 0, .6)
+        self.has_low = bool(m.get("low_range"))
         self.D = {}
         self.pose()
         # wheels
@@ -427,8 +436,10 @@ class Car:
         for k in self.order:
             U = D.get(self.parent[k]) or Matrix.Identity(4)
             j = self.joint.get(k)
-            if j is not None and abs(j.th) > 1e-7:
-                U = U @ Matrix.Translation(j.p) @ Matrix.Rotation(j.th, 4, j.axis) @ Matrix.Translation(-j.p)
+            if j is not None and (abs(j.th) > 1e-7 or abs(j.roll) > 1e-7):
+                U = U @ Matrix.Translation(j.p) @ Matrix.Rotation(j.th, 4, j.axis) @ (Matrix.Rotation(j.roll, 4, "X") if j.roll else Matrix.Identity(4)) @ Matrix.Translation(-j.p)
+            if k == self.legbody and self.leg_z:
+                U = U @ Matrix.Translation((0, 0, self.leg_z))
             D[k] = U
         self.D = D
 
@@ -514,8 +525,45 @@ class Car:
         self.say, self.say_t = t, sec
 
     # ---- hydraulics and loose flaps, once per frame
-    def frame(self, dt, levers):
+    def tilt(self, ws):
+        """How steeply the ground slopes across these wheels, left up positive."""
+        L, R = [w for w in ws if w.p.y > .05], [w for w in ws if w.p.y < -.05]
+        if not L or not R:
+            return 0.0
+        g = lambda S: sum(self.world.bare(*self.at(self.D[w.part] @ w.p).xy) for w in S) / len(S)
+        width = sum(w.p.y for w in L) / len(L) - sum(w.p.y for w in R) / len(R)
+        return math.atan2(g(L) - g(R), max(.5, width))
+
+    def roll_step(self, dt):
+        """The hinge's roll: the rear frame leans to the slope its own wheels stand on, up to roll_deg, so each frame keeps its wheels down."""
         moved = False
+        for k, j in self.joint.items():
+            if j.roll_max <= 0:
+                continue
+            kids = [w for w in self.wheels if w.part == k or self._above(w.part, k)]
+            rest = [w for w in self.wheels if w not in kids]
+            if not kids or not rest:
+                continue
+            goal = clamp(self.tilt(kids) - self.tilt(rest), -j.roll_max, j.roll_max)
+            new = j.roll + clamp(goal - j.roll, -.8 * dt, .8 * dt)
+            if abs(new - j.roll) > 1e-6:
+                j.roll, moved = new, True
+        if moved:
+            self.pose()
+        return moved
+
+    def leg_step(self, dt):
+        """The support leg's moving body: wound up while hitched, down at its foot when it stands free."""
+        if self.legbody is None:
+            return
+        goal = self.stow if getattr(self, "puller", None) is not None else -self.wound
+        if abs(goal - self.leg_z) > 1e-6:
+            self.leg_z += clamp(goal - self.leg_z, -.1 * dt, .1 * dt)
+            self.pose()
+
+    def frame(self, dt, levers):
+        moved = self.roll_step(dt)
+        self.leg_step(dt)
         # engine speed decides how much oil there is; a trailer has its own power pack
         turn_ = clamp(self.rpm / self.engine["rpm"], .25, 1) if self.engine else .8
         oil = self.pump * turn_
@@ -627,7 +675,7 @@ class Car:
             r = U.to_3x3() @ (self.com0.get(part) or (self.ext[part][0] + self.ext[part][1]) / 2) - U.to_3x3() @ j.p
             r -= ax * r.dot(ax)
             L = max(.1, r.length)
-            locked = j.game_gate and (ang <= self.bed.open_at or self.bed.locked)
+            locked = j.game_gate and (self.bed.locked or self.bed.swing == "tail" and ang <= self.bed.open_at)
             q = Matrix.Rotation(j.th, 3, ax) @ r
             acc = q.cross(up * -G).dot(ax) / (L * L * 1.33)
             if locked:
@@ -688,6 +736,52 @@ class Car:
             j.goal = far if down else near
         return down
 
+    MODE = {"2WD": "2H", "4WD": "4H", "Low": "4L"}
+
+    def drive_modes(self):
+        """What G goes round: 2H; 4H when some wheels are driven only in four-wheel drive; 4L with a low range."""
+        out = ["2WD"]
+        if any(w.driven == 1 for w in self.wheels) and any(w.driven == 2 for w in self.wheels):
+            out.append("4WD")
+        if self.has_low and self.engine:
+            out.append("Low")
+        return out
+
+    def mode_words(self, m=None):
+        m = m or self.mode
+        two = any(w.driven == 1 for w in self.wheels) and any(w.driven == 2 for w in self.wheels)
+        return {"2WD": "2H: two-wheel drive" if two else "2H: high range", "4WD": "4H: four-wheel drive", "Low": "4L: low range"}[m]
+
+    def cycle_mode(self):
+        """Key G: the next drive mode. Returns what to say. 4L only below 5 km/h."""
+        M = self.drive_modes()
+        if len(M) < 2:
+            return "This machine has one drive mode"
+        i = M.index(self.mode) if self.mode in M else 0
+        n = M[(i + 1) % len(M)]
+        if n == "Low" and abs(self.kmh) > 5:
+            n = M[(i + 2) % len(M)]
+            if n == self.mode:
+                return "4L only works below 5 km/h. Slow down first"
+            self.mode = n
+            return "4L only works below 5 km/h, so: " + self.mode_words()
+        self.mode = n
+        return self.mode_words()
+
+    LIGHTS = ("off", "head and tail", "head, tail and work", "work only")
+
+    def lamp_kinds(self):
+        return {q.get("kind") for q in self.sheet.get("lamps") or ()}
+
+    def cycle_lights(self):
+        """Key F7: off, head (with the tail), head and work, work only. Without work lamps it just goes off and on."""
+        k = self.lamp_kinds()
+        if not k & {"head", "tail", "work"}:
+            return "This machine has no lamps to switch"
+        steps = [0, 1, 2, 3] if "work" in k else [0, 1]
+        self.lights = steps[(steps.index(self.lights) + 1) % len(steps)] if self.lights in steps else 0
+        return "Lights: " + self.LIGHTS[self.lights]
+
     def modes(self):
         """Front and rear axles steer, and nothing bends."""
         S = [w.front for w in self.wheels if w.steer]
@@ -697,8 +791,8 @@ class Car:
         b = self.bed
         if not b.tipped or b.locked:
             return False
-        if b.gate:
-            return self.joint[b.gate].th > math.radians(4) and self.bed_angle() > b.open_at
+        if b.gate:                                           # the load only leaves while the gate stands open, 6 degrees or more off the tail
+            return self.joint[b.gate].th >= math.radians(6) and (b.swing == "free" or self.bed_angle() > b.open_at)
         free = next((j for k, j in self.joint.items() if self.parent[k] == b.part and not j.rams and abs(j.axis.y) > .7), None)
         if self.bed_angle() <= b.open_at:
             return False
@@ -955,6 +1049,10 @@ class Car:
             a = sum(w.spin for w in D) / max(1, len(D))
             for w in D:
                 w.spin += (a - w.spin) * .5
+        if self.lock and len(D) > 1:                         # locked: every driven wheel at one speed, both sides, every axle, the front frame's with the rear frame's
+            a = sum(w.spin for w in D) / len(D)
+            for w in D:
+                w.spin = a
         # corners on the ground, support leg
         k0 = self.M * G / .06
         pts = [(self.at(p, part), k0 / 4) for part, p in self.points] if (R[2][2] < .86 or self._deep) else ()
@@ -997,7 +1095,8 @@ class Car:
 
     _deep = False
     near = ()                                                # what stands close by: (x, y, radius, top)
-    lock = False                                             # differential lock: both wheels of an axle turn the same
+    lock = False                                             # differential lock: every driven wheel turns at one speed
+    lights, leg_z, run, run_th, run_still = 0, 0.0, 0, 0.0, 0.0   # lamps (F7); the leg body's height; a trailer bed running on one press
     pedal = 0.0
     hand = False
 
@@ -1128,6 +1227,18 @@ class Sim:
         for a, t in zip(T, T[1:]):
             self.put(a, t)
 
+    def tip_press(self, d):
+        """Page Up (1) or Page Down (-1) for a trailer bed that runs on one press: it runs that way, the same key again stops it."""
+        n = 0
+        for q in self.train()[1:] or self.free()[:1]:
+            if q.bed is not None and q.bed.control == "press":
+                q.run, q.run_still = (0 if q.run == d else d), 0.0
+                j = q.joint.get(q.bed.part)
+                q.run_th = j.th if j else 0.0
+                self.wake(q)
+                n += 1
+        return n
+
     def select(self, c):
         """Another vehicle gets the driver. The old one stays where it is, with its hand brake on."""
         for q in (self.car, c):
@@ -1171,7 +1282,7 @@ class Sim:
         dt = n * STEP
         train = self.train()
         tips = train[1:] or self.free()[:1]                  # without a train the nearest trailer listens
-        if trailer_tip:
+        if trailer_tip or any(q.run for q in tips):
             for q in tips:
                 self.wake(q)
         live = []
@@ -1189,7 +1300,8 @@ class Sim:
             else:
                 h = self.head(c)
                 c.trailer_brake = max(h.brake, 1.0 if h.hand else 0.0) if h is not c and h.engine else 0.0
-                c.frame(dt, {"tip": trailer_tip} if trailer_tip and c in tips else {})
+                cmd = (trailer_tip if c.bed.control == "hold" else c.run) if c.bed is not None and c in tips else 0
+                c.frame(dt, {c.bed.lever: cmd} if cmd else {})
         for p in self.world.piles:
             p.settle()
         for q in live:                                       # low parts are only looked at when they could touch
@@ -1208,7 +1320,13 @@ class Sim:
         for q in live:
             if not math.isfinite(q.o.length) or q.o.length > 5000:
                 raise ArithmeticError("the simulation ran away")
-            quiet = q.v.length < .02 and q.w.length < .01 and q not in train and not (trailer_tip and q in tips)
+            quiet = q.v.length < .02 and q.w.length < .01 and q not in train and not (trailer_tip and q in tips) and not q.run and abs(q.leg_z - (q.stow if q.puller is not None else -q.wound)) < 1e-4
+            if q.run:                                        # one press ran the bed: it stops by itself at the end of its stroke
+                j = q.joint.get(q.bed.part) if q.bed else None
+                q.run_still = q.run_still + dt if j is None or abs(j.th - q.run_th) < 1e-6 else 0.0
+                q.run_th = j.th if j else 0.0
+                if q.run_still > .3:
+                    q.run = 0
             q.still = q.still + dt if quiet else 0.0
         for q in live:                                       # what stands still somewhere else costs no time
             if q.still > 2 and all(x.still > 2 for x in self.train(self.head(q))):

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The game's limits (modding kit 6, game 0.5.5) and the words for them. No Blender in here."""
+"""The game's limits (modding kit 7, game 0.5.6) and the words for them. No Blender in here."""
 import re
+import struct
 
-KIT, GAME = 6, "0.5.5"
+KIT, GAME = 7, "0.5.6"
 MAX_BODIES, MAX_WHEELS, MAX_TRIS, MAX_COLOURS, MAX_SHAPES = 24, 16, 300000, 16, 32
 MAX_EXTENT = 25.0
 MAX_ZIP = 150 * 1024 * 1024
@@ -53,9 +54,137 @@ LEVERS = {  # lever in the sheet: what the player presses
     "boom": "I / K (controller right stick)",
     "bucket": "L / J (controller right stick sideways)",
     "steer": "bends an articulated machine",
-    "aux1": "no key known yet",
-    "aux2": "no key known yet",
+    "aux1": "O / U (controller RB / LB when the body doesn't use them)",
+    "aux2": "Home / End (controller D-pad up / down, in work mode)",
 }
+
+# The kit's "Default keys" table: lever, other names, keyboard, controller
+DEFAULT_KEYS = (
+    ("boom", "lift, luff", "I / K", "right stick up / down"),
+    ("bucket", "tilt, crowd, telescope, extend", "J / L", "right stick left / right"),
+    ("tip", "bed, body, dump", "R / F", "RB / LB"),
+    ("aux1", "aux", "O / U", "RB / LB when the body doesn't have them"),
+    ("swing", "slew, rotate (work mode)", ", / .", "left stick left / right"),
+    ("stick", "arm, hoist, winch (work mode)", "Y / H", "left stick up / down"),
+    ("aux2", "outriggers, jack (work mode)", "Home / End", "D-pad up / down"),
+)
+MACHINE_KEYS = "The machine's own keys (no lever can use them): Space parking brake, E / Q gears, T automatic, G drive mode, X diff lock, B work mode, C cab view, Tab next machine, Z tailgate lock, N steering mode, Page Up / Page Down a towed body, F7 lights."
+
+# A lever's own controls (kit 7, "levers")
+MAX_LEVERS, LEVER_LABEL = 16, 32
+LEVER_TAKEN = set("W A S D Q E T G B X Z N C V M".split()) | {"SpaceBar", "Space", "Escape", "Tab", "Enter", "BackSpace", "PageUp", "PageDown", "Tilde"} | {"F%d" % i for i in range(1, 13)}
+LEVER_KEYS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ") | {"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"} \
+    | {"Insert", "Delete", "Home", "End", "Up", "Down", "Left", "Right", "Comma", "Period", "Slash", "Semicolon", "Apostrophe", "LeftBracket", "RightBracket", "Backslash", "Hyphen",
+       "Equals", "Underscore", "Add", "Subtract", "Multiply", "Divide", "Decimal"} | {"NumPad" + n for n in ("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")}
+LEVER_STICKS = ("left_x", "left_y", "right_x", "right_y")
+LEVER_PADS = ("rb", "lb", "y", "l3", "dpad_up", "dpad_down")
+# the lever names the game puts on keys by itself: a lever of your own name needs keys or a pad
+LEVER_KNOWN = {"boom", "lift", "luff", "bucket", "tilt", "crowd", "telescope", "extend", "tip", "bed", "body", "dump", "aux", "aux1", "swing", "slew", "rotate", "stick", "arm", "hoist", "winch",
+               "aux2", "outriggers", "jack", "roll", "pitch", "yaw", "steer"}
+
+# Baked textures (kit 7, "textures")
+TEX_SIDES = {1 << i for i in range(2, 13)}
+TEX_MAX_BYTES, TEX_MAX_MP, TEX_MAX_MATERIALS, TEX_MAX_LIVERIES = 48 * 1024 * 1024, 120, 16, 6
+TEX_FILE = re.compile(r"^textures/[a-z0-9_-]+\.(png|jpg)$")
+TEX_ID = re.compile(r"^[a-z0-9_-]{1,20}$")
+TEX_LAYERS = (("base", "Machine"), ("wear", "Wear"), ("dirt", "Dirt"))
+TEX_MAPS = ("color", "roughness", "metallic", "normal")
+
+
+def image_size(data):
+    """(width, height) of a PNG or JPEG file's bytes, or None when it is neither."""
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+            return struct.unpack(">II", data[16:24])
+        if data[:2] == b"\xff\xd8":
+            i, n = 2, len(data)
+            while i + 9 < n:
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                m = data[i + 1]
+                if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7 or m == 0xFF:
+                    i += 1 if m == 0xFF else 2
+                    continue
+                size = struct.unpack(">H", data[i + 2:i + 4])[0]
+                if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                    return w, h
+                i += 2 + size
+    except (struct.error, IndexError):
+        pass
+    return None
+
+
+def tex_files(block):
+    """Every picture file a textures block names: [path]."""
+    out = []
+
+    def see(d):
+        if isinstance(d, dict):
+            for k in TEX_MAPS:
+                if isinstance(d.get(k), str) and d[k] not in out:
+                    out.append(d[k])
+    if isinstance(block, dict):
+        for k in ("base", "wear", "dirt"):
+            see(block.get(k))
+        for L in block.get("liveries") if isinstance(block.get("liveries"), list) else ():
+            see(L)
+    return out
+
+
+def tex_meta(data):
+    """(bytes, width, height) of a picture's bytes, what tex_problems wants. Width and height are 0 for something that is no PNG or JPEG."""
+    w, h = image_size(data) or (0, 0)
+    return len(data), w, h
+
+
+def tex_problems(block, files):
+    """What breaks the kit's rules about pictures: [text]. files: {path: (bytes, width, height)}, see tex_meta. None of it stops the pack: the game leaves that picture out."""
+    out = []
+    if not isinstance(block, dict):
+        return ["The textures part of the sheet can't be read, so the machine stays in flat colours"]
+    mats = block.get("materials")
+    if isinstance(mats, list) and len(mats) > TEX_MAX_MATERIALS:
+        out.append("Pictures go on %d materials, the game takes %d at most" % (len(mats), TEX_MAX_MATERIALS))
+    L = block.get("liveries")
+    if isinstance(L, list):
+        if len(L) > TEX_MAX_LIVERIES:
+            out.append("The machine has %d liveries, the game takes %d at most" % (len(L), TEX_MAX_LIVERIES))
+        seen = set()
+        for x in L:
+            i, n = (x.get("id"), x.get("name")) if isinstance(x, dict) else (None, None)
+            if not isinstance(i, str) or not TEX_ID.match(i):
+                out.append("A livery id must be 1 to 20 of a-z 0-9 _ - (it is \"%s\")" % str(i)[:24])
+            elif i in seen:
+                out.append("Two liveries have the id \"%s\"" % i)
+            seen.add(i)
+            if not isinstance(n, str) or not 1 <= len(n) <= 40:
+                out.append("Livery \"%s\" needs a name of 1 to 40 characters" % str(i)[:20])
+            if not isinstance(x, dict) or not isinstance(x.get("color"), str):
+                out.append("Livery \"%s\" has no colour picture" % str(i)[:20])
+    if not isinstance(block.get("base"), dict) or not isinstance(block["base"].get("color"), str):
+        out.append("The textures have no base colour picture, so the machine stays in flat colours")
+    mp = 0.0
+    for f in tex_files(block):
+        if f not in files:
+            out.append("The picture \"%s\" is not in the mod, so that layer is left out" % f)
+            continue
+        if not TEX_FILE.match(f):
+            out.append("The picture name \"%s\" must be a-z 0-9 _ - in the folder textures, ending .png or .jpg" % f)
+        n, w, h = files[f]
+        if n > TEX_MAX_BYTES:
+            out.append("\"%s\" is %d MB, the game takes 48 MB a picture" % (f, n >> 20))
+        if not w or not h:
+            out.append("\"%s\" is not a PNG or JPEG picture" % f)
+            continue
+        if w not in TEX_SIDES or h not in TEX_SIDES:
+            out.append("\"%s\" is %d x %d: each side must be 4, 8, 16 ... 2048 or 4096" % (f, w, h))
+        mp += w * h / 1e6
+    if mp > TEX_MAX_MP:
+        out.append("The pictures add up to %.0f megapixels, the game takes %d at most per machine" % (mp, TEX_MAX_MP))
+    return out
+
 
 # Word filter: only the two traps met in real tests, it also reads across spaces
 FILTER = (("shit", '"...s hit..." (as in "tonnes. Hitches")'), ("twat", 'a T or T2 right before "Wat..."'))

@@ -17,6 +17,7 @@ Build trucks, tractors, trailers, paints and building blocks for Dirt Digger ins
 - [Axles](#axles)
 - [Steering wheel](#steering-wheel)
 - [Suspension](#suspension)
+- [Pictures instead of flat colours](#pictures-instead-of-flat-colours)
 - [Glass, mirrors, chrome and wear](#glass-mirrors-chrome-and-wear)
 - [Loading ramps, winch and tie-down rings](#loading-ramps-winch-and-tie-down-rings)
 - [Collision](#collision)
@@ -26,14 +27,14 @@ Build trucks, tractors, trailers, paints and building blocks for Dirt Digger ins
 - [Change a finished mod](#change-a-finished-mod)
 - [Paint mods: colours and stickers](#paint-mods-colours-and-stickers)
 - [Building blocks](#building-blocks)
-- [What the game doesn't do yet (version 0.5.5)](#what-the-game-doesnt-do-yet-version-055)
+- [What the game doesn't do yet (version 0.5.6)](#what-the-game-doesnt-do-yet-version-056)
 
 The add-on is a beta and the playtest is an approximation: always try your mod in the game.
 
 ## Install
 
 1. In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose **Install from Disk**.
-2. Pick **dirt_digger_mod_maker-1.13.1.zip**. Don't unpack it.
+2. Pick **dirt_digger_mod_maker-1.14.0.zip**. Don't unpack it.
 3. In the 3D view press <kbd>N</kbd>, click the tab **Dirt Digger** and start a vehicle. From then on the menu is right in the view.
 
 ## The quick way: start with a ready vehicle
@@ -153,11 +154,21 @@ A fixed bed has no hinge and no cylinder. It is part of the frame and still hold
 
 A fixed bed and a flat deck bring their **tie-down rings** along, in rows on both sides. Choose how many when you add them, 0 means none. For a bed of your own press **Add tie-down rings**.
 
+### Tipping keys and the tailgate
+
+The bed's **Tipping keys** choose how a trailer's bed is worked: **Move while held** (the default) moves it while the key is held and stops where you let go, like the yellow dump truck's hoist. **One press runs it** runs it to the end on one press, and a second press stops it (trailers only: a truck always works its bed on the lever). The tailgate's **Unlocked, it** says whether it **hangs free** and swings open from the first degree as the bed tips, or **stays shut until the tail opens**, that is until the bed has tipped past its opening angle. **Comes locked** makes it start locked, so the load stays in until the player unlocks it.
+
 ### Parts block each other
 
 If a hook holds the tailgate, the tailgate stays shut until the hook has turned away. The spot that blocks is marked red. The slider, the playtest and the check at the top all use this, so you notice before you are in the game. Two parts that share a hinge may overlap, like in the game. The switch **Parts block each other** in step 3, under Options, turns it off.
 
 ![The tailgate can't open, the hook is marked red](12_blocked.jpg)
+
+### Keys of my own
+
+A cylinder is worked by its lever, and the lever's name puts it on its keys (the kit's table is shown in the menu). Under **Keys of my own** in step 3 you can give a lever keys, a stick or buttons of your own, make it one press all the way (for a light mast or outriggers), and give it a name for the game's controls panel. The check warns about keys the game already uses and about a key on two levers.
+
+On an articulated machine, **Frames roll up to °** lets the two frames roll against each other, so both keep their wheels on the ground over a ridge.
 
 ### Cylinders that fit themselves
 
@@ -222,6 +233,10 @@ The dump area is shown as a green see-through box in step 5 and whenever it is s
 
 ![The dump area as a green box](20_dump.jpg)
 
+## Pictures instead of flat colours
+
+Game 0.5.6 can put baked pictures on a machine: a base, wear, dirt and up to six liveries. Step 6 has **Pictures (baked textures)**: add or replace a picture from a file, add a livery with a name, choose the mapping (the model's UV or boxes), and which paints get them. The check tells you about sizes the game refuses: a side must be a power of two from 4 to 4096, at most 48 MB a file. A mod you open keeps its pictures and writes them back.
+
 ## Glass, mirrors, chrome and wear
 
 Step 6 asks under **Surface** what a colour is in the game: paint, glass, mirror, chrome, rubber or lamp glass. You can also choose how much it wears and gets dirty. The game reads this from the colour's name, and the add-on writes the name for you.
@@ -236,7 +251,15 @@ In step 5 you add a **Winch**, and **Tie-down rings** in rows along both sides. 
 
 ![A winch, rings and the support leg on a flat trailer](24_winch.jpg)
 
-> Winch and chains can't be tried in the Blender playtest. Please try them in the game.
+### See where Use works
+
+In step 5 the places where the player presses Use on foot are drawn on the model, with their real sizes: a disc round every place, half the room the game needs between two places, so two discs only touch when the spacing is right and turn red when they are too close. The winch shows a ring as far as its rope reaches and a smaller one at 1.5 m, where the machine stops. A ramp shows the arc it swings and where its tip lands, with its length and slope. The tie-down rings show the four chains of an example load. The support leg shows its foot at rest, wound down and wound up. Point at one to read its numbers. Switch it with **Show where Use works** under **Show / hide names and lines**.
+
+> The sizes come from the modding kit and from places seen in the game. The game doesn't publish how far Use reaches on foot, so the discs are "about" sizes. Winch and chains can't be tried in the Blender playtest. Please try them in the game.
+
+### Deck, support leg and keys
+
+**Machines can drive onto it** (step 5, under Load) tells the game that machines may be driven onto this trailer or flatbed. Left on **Let the game decide**, a vehicle with ramps or tie-down rings is a deck. A support leg can wind up as well as down (**Winds up by**), and **Make the leg a moving part** turns the selected leg model into a part that slides with it.
 
 ## Collision
 
@@ -268,13 +291,13 @@ The playtest starts in the plain **Solid** view. Under **Picture** in the menu y
 | <kbd>Space</kbd> | hand brake |
 | <kbd>B</kbd> | hold it: dirt falls into the chosen bed, marked with > |
 | <kbd>V</kbd> | choose another bed to load |
-| <kbd>R</kbd> <kbd>F</kbd> | hold: tip up, down |
-| <kbd>I K</kbd> <kbd>L J</kbd> | other moving parts |
-| <kbd>H</kbd> | hook a trailer on or off |
-| <kbd>Page Up</kbd> <kbd>Page Down</kbd> | tip the trailers, press again to stop |
-| <kbd>X</kbd> | differential lock on or off |
+| <kbd>R</kbd> <kbd>F</kbd> | tip up, down: held, or one press all the way if you chose so |
+| <kbd>I K</kbd> <kbd>L J</kbd> <kbd>O U</kbd> | other moving parts, on the keys of the lever (your own keys count) |
+| <kbd>H</kbd> | hook a trailer on or off (Enter, if a lever uses H) |
+| <kbd>Page Up</kbd> <kbd>Page Down</kbd> | tip the trailers: hold the key, the bed stops where you let go |
+| <kbd>X</kbd> | differential lock: locked, every driven wheel turns at one speed, across the axles too |
 | <kbd>Z</kbd> <kbd>N</kbd> <kbd>U</kbd> | tailgate lock, steering with all wheels or only the front or sideways, loading ramps |
-| <kbd>G</kbd> <kbd>C</kbd> | four-wheel drive and low range. Camera: behind, driver, at the wheels, standing still |
+| <kbd>G</kbd> <kbd>C</kbd> <kbd>F7</kbd> | drive mode 2H, 4H, 4L (4L only below 5 km/h). Camera: behind, driver, at the wheels, standing still. Lamps: off, head, head and work, work only |
 | <kbd>1</kbd> to <kbd>9</kbd> | the stations of the track, also as buttons in the panel |
 | <kbd>Backspace</kbd> <kbd>Esc</kbd> | back on the wheels, end |
 
@@ -308,6 +331,10 @@ When nothing red is left, press **Export the mod zip**. **Put it into my game** 
 
 **Open a mod zip** opens trucks, tractors, trailers, paint mods and building blocks. Tracked machines and attachments can't be opened. Only share changed mods that are yours, or with permission.
 
+### Open a .blend of a mod
+
+If you model a vehicle the way the modding kit says (bodies, **PIN_**, **CYL_**, **WHL_**, **SEAT**, **WINCH_**, **TIE_** places and **UCX_** collision), press **Open a .blend** on the first page and pick the file. Nothing is changed in that file or in the one you have open: the vehicle is built in a new scene of its own. With the spec sheet next to it (**name.json**, the same name as the .blend) you get exactly what the kit's own exporter would make. Without one, the add-on works it out from the names and the model, and tells you that mass, springs, engine and hydraulics were worked out, and which of them to check. The front is found from the steered wheels and the seat; if it can't tell, it says so and you can choose which way the front faces.
+
 ## Paint mods: colours and stickers
 
 A paint mod gives a vehicle new colours, and stickers on its paint. Open the vehicle and press **Paint mod for this vehicle** in step 1, or **New paint mod** on the first page. The vehicle itself stays as it is.
@@ -334,6 +361,6 @@ Press **New building blocks** on the first page. Add a block, wall, barrier, ram
 
 > If the pieces don't show up in the game, open the console there and type **gp.mods.blocks 1**.
 
-## What the game doesn't do yet (version 0.5.5)
+## What the game doesn't do yet (version 0.5.6)
 
-A mirror is only shiny, it shows no picture of what is behind. A fifth wheel is not possible. Extra levers 1 and 2 have no known key.
+A fifth wheel is not possible. A tracked machine can't be opened here.
