@@ -5,7 +5,7 @@ Build trucks, tractors, trailers, semis, excavators, loaders, buckets, paints an
 ## Install
 
 1. In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose **Install from Disk**.
-2. Pick **dirt_digger_mod_maker-1.15.0.zip**. Don't unpack it.
+2. Pick **dirt_digger_mod_maker-1.15.1.zip**. Don't unpack it.
 3. In the 3D view press <kbd>N</kbd>, click the tab **Dirt Digger** and start a vehicle. From then on the menu is right in the view.
 
 ## The quick way: start with a ready vehicle
@@ -56,9 +56,13 @@ Press **Build from scratch**. You get a frame. Then open **Add**.
 
 Step 6 lists what your vehicle has. Buttons with a + add what is missing. Click one to open it. **Put a ready model here** adds a simple model: a seat, a tow ball, a lamp. **Use the model I selected** takes the piece you modelled and selected. After that the place moves with your model. A linked lamp is copied to the other side, unless it is one bar across the whole width. **Let go of its model** unties it again. The figure at the way out and the eyes are only there to help you, they don't go into the game.
 
-## An example: dump truck and trailer
+### See the lights
 
 To see how the lights will look, open **Lights** in step 6 (or in the playtest step) and press **Show the lights**. The lenses of the lamps glow (use the Material Preview view) and soft beams come out of the lamp places, with a small glow at each lamp. Pick under **Which** to look at only the headlights, tail lights, reversing lights, work lights or beacons, and tick **Show the beams** off to keep only the glow. **Beam reach** makes the beams longer or shorter, and **Night view** dims the 3D view so the lights stand out (it is put back when you switch it off or save). A lens glows red for a tail light, orange for a beacon and warm white for the others; a beacon is drawn like a headlight, only orange, because that is what the game does for now; a lens that is part of a big mesh with one material glows all over. The picture is only for looking: the beams are an approximation, not the game's values, and nothing of it goes into the mod.
+
+![Headlights, tail lights and beacons shown on a semi tractor](42_lights.jpg)
+
+## An example: dump truck and trailer
 
 A quick example, built from an empty Blender file by clicking only: a three-axle truck with a tipping bed and its own pair of cylinders, and a two-axle tipping trailer. The first cylinder spot could not work and turned red; dragging the lower ends back made it fit. Both were driven fully loaded in the playtest, tipped and exported. Some parts are rough, because it was made fast to show the steps.
 
@@ -77,7 +81,7 @@ A quick example, built from an empty Blender file by clicking only: a three-axle
 
 <img src="panel_top.png" alt="The box at the top of the panel" width="277">
 
-![A vehicle made of plain blocks, ready for the game](2_own_model.jpg)
+![A vehicle made of plain blocks. The box at the top says what is still missing](2_own_model.jpg)
 
 ## Take pieces off, keep them, change the size
 
@@ -87,7 +91,7 @@ Step 2, **Click pieces on the model**. Whatever the mouse is on lights up: a mud
 
 The pieces are an object of their own now. Move it, make it a moving part with a hinge, hang it on an axle, or use **Delete it** and **Put it back**. A model that is one single skin, like a scan, has no pieces to click.
 
-![A mudguard of a truck lights up under the mouse](29_cut.jpg)
+![The front wheel of a truck lights up under the mouse](29_cut.jpg)
 
 ### Your parts shelf
 
@@ -125,7 +129,7 @@ In step 3 you can **move it right on the model**: pull the big slider of the bed
 
 A fixed bed has no hinge and no cylinder. It is part of the frame and still holds dirt. Switch with **Fixed** and **Tips** in step 3, or after a click on the bed. **Tips** adds the hinge and a cylinder for you, **Fixed** takes them away and keeps the tailgate shut.
 
-![A truck with a fixed bed and tie-down rings along both sides](28_fixed.jpg)
+![A flatbed truck with tie-down rings along both sides](28_fixed.jpg)
 
 A fixed bed and a flat deck bring their **tie-down rings** along, in rows on both sides. Choose how many when you add them, 0 means none. For a bed of your own press **Add tie-down rings**.
 
@@ -142,6 +146,8 @@ If a hook holds the tailgate, the tailgate stays shut until the hook has turned 
 ### Groups: two ramps as one
 
 Left and right ramps, gates, legs and pairs of cylinders are grouped by themselves when they are mirror images. A group has one slider, one set of angles, motor and lever, and cylinders share size and mount. Tick **Own** on a member to leave that one alone, or press **Ungroup**. To group by hand, select two parts with Shift and press **Group the selected**: the last one clicked gives its values. **Make the other side** builds the partner of a single ramp or gate, with its hinge, cylinders and blocks. In the game everything on the same lever moves together.
+
+![Two loading ramps as one group, with one slider](38_groups.jpg)
 
 ### Levers and keys
 
@@ -172,7 +178,7 @@ In step 3 the tube of every cylinder is tinted blue and its rod orange. The tint
 
 What counts as the wheel is tinted green on the model itself. An axle, a spring or a fender that is joined to it stays plain, because it does not count for the size. The axle you picked is tinted stronger, and thin lines round it show the tyre the game rolls on, with its radius and width. Press **Set up all wheels for me** in step 4 and all wheels are measured from your model. If an axle or fender is joined to the wheel, only the tyre counts.
 
-![A truck with a green cylinder on each of its eight wheels](7_wheels.jpg)
+![A truck with a green cylinder on each of its wheels](7_wheels.jpg)
 
 The size follows when you change the wheel. To type your own numbers, click the wheel and take the tick off **Size from the model**. An opened mod keeps its numbers until you press the button.
 
@@ -224,6 +230,8 @@ Step 5 holds every number of the engine, the gearbox, the brakes and the steerin
 
 The check stops you when the gears don't get smaller one after the other, and warns when the engine speeds are not in order (idle, then the two peak speeds, then the highest). A mod you open shows its own numbers here, and keeps whatever the sheet had that this step has no field for.
 
+![Step 5 with the engine, the gears and the brakes of a truck](36_engine.jpg)
+
 ## Keys and functions
 
 Step 7. Attachments don't have it: they have no levers of their own.
@@ -236,19 +244,27 @@ A trailer has no driver. The towing machine tips its bed with Page Up and Page D
 
 **Functions** are things the machine does besides moving: **Lights** (a group of lamps with its own switch), **Sequence** (levers one after another, for example fold out and raise), **Fuel tank**, **Water tank** with a spray bar, and **Service**. **Work stations** are places on foot where Use opens the panel. Tick what a station shows; nothing ticked shows everything.
 
+![Step 7: every lever of an excavator with its keys](37_keys.jpg)
+
 ## Tracked machines
 
 For an excavator or a track loader, step 4 is **Tracks**. **Measure from the model** reads the parts with "track" or "belt" in their name (else the size of the frame) and places the four track ends. Move them with <kbd>G</kbd> and the numbers follow. Travel speeds and pulling force are on the same page.
 
 A turret turns on a hinge: in step 3 tick **Turns all the way round** and **Turns by a motor**, and set its speed and strength. In step 6 add the coupler (two pins or a quick plate) and the bucket edges.
 
+![Step 4 of an excavator: tracks instead of wheels](35_tracks.jpg)
+
 ## Buckets and other tools
 
 An attachment has no wheels, engine or seat. Step 4 is **Tool**: choose bucket, forks or hook (only buckets dig for now), its width, weight and volume, and the machine it goes on. **Measure the bucket from the model** reads the inside, the edge and the tooth tips from your mesh, or from its outer box if that can't be read, and says which it did. Machine and tool need the same kind of coupler, with pins the same distance apart. In the game, switch the tool's mod on together with its machine's mod.
 
+![A digging bucket and its measures](40_bucket.jpg)
+
 ## Semi tractors and semi trailers
 
 A semi tractor has a **fifth wheel** (step 6) about 1.25 m above the ground. A semi trailer has a **kingpin** coupler at the same height and landing legs that hold its plate a little higher, so the tractor can back under it. Keep the trailer's front, lower than the plate, clear of the tractor's tail. The check says when a height is off.
+
+![A semi tractor with its fifth wheel](41_semi.jpg)
 
 ## Pictures instead of flat colours
 
@@ -267,6 +283,8 @@ The list shows every material of your parts with its **kind**: paint, steel, rub
 ### Steps
 
 **See it before you bake.** The block <i>See it before you bake</i> has a **Preview on** button. It swaps your materials for look-alikes that show the wear and dirt of the bake right on the 3D model, in the Material Preview view (fast, studio light; edge chips and soft shadows look a little different from the bake: switch it off before you export). The **Wear** and **Dirt** sliders change the preview live, and so does one slider for each kind of wear and dirt: chips, rust, scratches, fade, grime, streaks, joints, oil and soot. You control each kind at three levels: **Wear and dirt, everywhere**, **This material** (the material of the active part, for that material alone) and **These faces / parts** (pick a kind or all, set the amount, select faces in Edit Mode or parts in Object Mode and press Apply; **Reset** takes it off). 0 is none, 1 as it is, 2 double; the final amount is everywhere x this material x these faces. The face amounts are stored on the mesh (<code>ddm_a_<kind></code>, and <code>ddm_wear</code> and <code>ddm_dirt</code> for a whole class; a face without one counts as 1) and the bake uses all three levels, so what you see is what is baked. A personal template folder can bring its own preview step: then the preview shows the template's own recipes, the sliders come from the template, and the three levels work with them too (the preview is made once, then loads at once). Preview off puts your own materials and view back; saving the file does that for you and shows the preview again afterwards.
+
+![The built-in wear and dirt shown on a truck before baking](43_wear_preview.jpg)
 
 Six steps run in this order: Prepare, Unwrap, Bake, Layers, Check and Pack into the mod. Each shows if it is done, out of date (the model, a kind or a setting changed) or failed, and has its own Run button. **Do all steps** runs only what is missing or out of date, one after the other, and stops at the first one that fails. **Wear** and **Dirt** set how strong those layers are, **Livery layer** makes the layer your paints go on, **Clean inside** keeps the cab and bed clean, and the picture size (512 to 4096) and samples trade sharpness against time. **Only the selected parts** bakes just those.
 
@@ -318,6 +336,8 @@ With a block selected: **Fit** wraps it round the model again, **Wedge** slopes 
 
 With the ramps down the panel says how they meet the deck, such as "3 cm step up", and marks the joint on the model. With two ramps, **Same on the other side** keeps the other one the mirror image of what you change.
 
+![Editing the collision of a loading ramp: Fit, Wedge, Grow, Split and the other tools](39_edit_collision.jpg)
+
 ## Playtest
 
 You drive on a whole work site: a yard, a quarry, a haul road with a bridge, a forest track with mud and a ford, a mountain road with hairpins, and a crusher. The small map shows where you are.
@@ -368,7 +388,7 @@ Trailers are hooked on in the order of the list. Use the arrow to change it. The
 
 A second trailer needs a tow point at the tail of the first one. Add it in step 6. The modding guide allows this, but try it in the game before you count on it.
 
-<img src="panel_track.png" alt="The list of vehicles in step 8" width="277">
+<img src="panel_track.png" alt="The list of vehicles in step 10" width="277">
 
 ![Two trucks and two trailers in the yard. The text says why one trailer is not hooked on](6_trailer.jpg)
 

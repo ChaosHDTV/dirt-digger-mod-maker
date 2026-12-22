@@ -13,10 +13,13 @@ Make trucks, trailers, excavators, loaders, buckets, paints and building blocks 
 - **Keys and functions:** see the keys every lever really gets in the game, change them by pressing keys, add lights, sequences, tanks and work stations.
 - **Hydraulics:** hinges, cylinders that model and size themselves, tailgates, cranes, loading ramps. What can't work turns red and says why.
 - **Wheels and axles:** found and measured by themselves, with steering, drive, springs and tilting axles you can try on the model.
-- **Equipment:** seat, camera, exit point, dump area, tow points, lights, winch, tie-down rings, with the places where the player presses **Use** drawn at their real sizes.
-- **Collision** is made automatically, and you can change it.
+- **Engine and brakes:** power, torque, every gear, engine speeds, brakes and steering on one page, worked out for you or typed by hand.
+- **Equipment:** seat, camera, exit point, dump area, tow points, lights, winch, tie-down rings, with the places where the player presses **Use** drawn at their real sizes. **Show the lights** lets the lamps glow and shines soft beams.
+- **Groups:** a pair of ramps, gates or cylinders moves and changes as one.
+- **Collision** is made automatically. Change it block by block with Fit, Wedge, Grow, Split and Join, also while a ramp is down.
 - **Playtest in Blender:** drive, load, tip and pull trailers through a quarry, a forest and a test track.
 - **Cut pieces** off a model with a click, keep your own parts in a **collection** (axles, wheels, frames, beds, lamps or your own pieces, with pictures and groups), make a vehicle **longer or shorter**, or make a heavy model **lighter**.
+- **Paint and bake:** see wear and dirt on the model, set them for the whole vehicle, one material or single faces, and bake them into the pictures the game uses.
 - **Paint mods** with colours and stickers, and **building blocks**.
 - **Export** a mod zip, checked against the game's limits first.
 
@@ -26,11 +29,15 @@ Make trucks, trailers, excavators, loaders, buckets, paints and building blocks 
 
 ![Truck and trailer fully loaded in the playtest](docs/34_example_playtest.jpg)
 
+![Editing the collision of a loading ramp](docs/39_edit_collision.jpg)
+
+![Wear and dirt shown on the model before baking](docs/43_wear_preview.jpg)
+
 ## Install
 
 You need Blender 5.1 or newer.
 
-1. Download `dirt_digger_mod_maker-1.15.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
+1. Download `dirt_digger_mod_maker-1.15.1.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on. No release there yet? Then build the zip yourself, see [For developers](#for-developers).
 2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
 3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
 

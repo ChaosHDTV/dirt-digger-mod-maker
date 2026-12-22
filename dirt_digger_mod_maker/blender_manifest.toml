@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "dirt_digger_mod_maker"
-version = "1.15.0"
+version = "1.15.1"
 name = "Dirt Digger Mod Maker"
 tagline = "Vehicles, paints and building blocks for Dirt Digger"
 maintainer = "Dirt Digger Mod Maker"

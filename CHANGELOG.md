@@ -1,5 +1,10 @@
 # Changes
 
+## 1.15.1 (beta)
+
+- Projects (.blend) and shelf parts saved with 1.13.1 or older open correctly again. Since 1.14.0 their wheels came up as tailgates and their hinges as cylinder parts. Just open the file and save it again.
+- New pictures in the guide, and pictures of the engine, keys, groups, collision, lights and wear pages.
+
 ## 1.15.0 (beta)
 
 Made for game 0.5.8 and modding kit 9.

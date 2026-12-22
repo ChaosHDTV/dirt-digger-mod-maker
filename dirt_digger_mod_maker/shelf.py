@@ -13,7 +13,7 @@ from bpy.props import CollectionProperty, EnumProperty, StringProperty
 from bpy.utils import previews
 from mathutils import Matrix, Vector
 
-from . import axles, build, follow, live, make, moving, ops, rig
+from . import axles, build, follow, live, make, moving, oldfile, ops, rig
 from .model import GEOMETRY, Vehicle, middle, owner, safe, tyre, up, wheel_centre
 from .props import BODY, HANDLES
 from .shapes import attach, world_of
@@ -426,7 +426,7 @@ def save(scene, o, title, kind=None, group="", sel=None):
             bpy.data.objects.remove(c, do_unlink=True)
         live.quiet(False)
     g = re.sub(r"\s+", " ", group or "").strip()[:30] or GROUPS.get(kind, "Parts")
-    q = {"title": title, "kind": kind, "group": g, "size": size, "triangles": tris, "from": scene.ddm.name or scene.name, "ref": [round(xs[0], 3), round(xs[-1], 3)] if xs else [0, 0], "has": has, "kept": time.time()}
+    q = {"title": title, "kind": kind, "roles": 2, "group": g, "size": size, "triangles": tris, "from": scene.ddm.name or scene.name, "ref": [round(xs[0], 3), round(xs[-1], 3)] if xs else [0, 0], "has": has, "kept": time.time()}
     if kind == "Equipment":
         q["roles"] = sorted({c.ddm.role for c in keep if c.ddm.role in EQUIP})
         q["lamps"] = sorted({c.ddm.lamp for c in keep if c.ddm.role == "LAMP"})
@@ -808,6 +808,8 @@ def put(scene, path, sel=None):
         obs = [o for o in b.objects if o is not None]
         if not obs or not any(o.get("ddm_name") for o in obs):
             raise ValueError("not ours")
+        if not info.get("roles") and (oldfile.shifted(obs) or 0 < (info.get("kept") or 0) < oldfile.SURE):
+            oldfile.back(obs)
     except Exception:
         _clean(before)
         return None, "That file can't be used. It is not a part from your shelf, or it is damaged"
