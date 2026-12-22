@@ -5,7 +5,7 @@ import math
 import bpy
 from mathutils import Matrix, Vector
 
-from . import moving, solid, tint, view
+from . import blockedit, keys, moving, solid, tint, view
 from . import axles
 from .model import Vehicle, axis_of, column, middle, turn, wheel_centre
 from .props import ROLES
@@ -42,7 +42,7 @@ def outline(z):
 
 
 def shown(scene, v, on, picked):
-    """The items of zones.zones to draw: all of them in step 5, the ramps in step 3, and the ones of whatever is selected."""
+    """The items of zones.zones to draw: all of them in step 6, the ramps in step 3, and the ones of whatever is selected."""
     s = scene.ddm
     if not getattr(s, "show_zones", True) or s.mod != "VEHICLE" or s.playtest:
         return []
@@ -114,6 +114,7 @@ def lines(scene):
             L.append((YELLOW, 3, [p, p + Matrix.Rotation(math.radians(now[part]), 3, ax) @ r]))
         T.append(([p + ax * .78], "%s at %.0f°" % (part.name, abs(now[part])) if now.get(part) else "Hinge %s: %g° to %g°" % (part.name, round(h.ddm.lo, 1), round(h.ddm.hi, 1)), ORANGE, [h]))
     shut = {r.a: r.closed for r in moving.rams(v)} if now else {}                       # worked out where everything belongs
+    said = keys.for_scene(scene, v)[1] if v.role("RAM_A") else {}
     for a in v.role("RAM_A"):
         b = a.ddm.partner
         if b is None or "RAM" not in on and not picked(a, b):
@@ -126,7 +127,7 @@ def lines(scene):
             T.append(([p + (q - p) * .3], ("Would physically not work: " if a.ddm.why else "Stopped here, further on ") + bad, RED, [a]))
         if picked(a, b):                                     # both ends can be pulled with the mouse
             T += [([p.copy()], "Lower end: drag me", BLUE, [a]), ([q.copy()], "Rod end: drag me", tint.ROD + (1,), [b])]
-        T.append(([(p + q) / 2], "Cylinder (%s)" % {"tip": "R / F" if scene.ddm.kind != "trailer" else "Page Up / Down", "boom": "I / K", "bucket": "L / J"}.get(a.ddm.lever, a.ddm.lever) if not now else "%.2f m out" % max(0, (p - q).length - shut.get(a, a.ddm.closed)), BLUE, [a]))
+        T.append(([(p + q) / 2], "Cylinder (%s)" % lever_text(said, keys.ram_lever(a)) if not now else "%.2f m out" % max(0, (p - q).length - shut.get(a, a.ddm.closed)), BLUE, [a]))
     same, focus = {}, focus_of(v)
     clicked = focus if any(w.select_get() for w in focus) else ()                    # both wheels of it, so every name is there once
     S, lift = moving.springs(v) if "SPRING" in on or any(picked(w) for w in v.wheels()) else ({}, {})
@@ -231,6 +232,14 @@ def lines(scene):
     return L, T
 
 
+def lever_text(said, name):
+    """A cylinder's keys for its label."""
+    if name == "steer":
+        return "steering"
+    e = said.get(name)
+    return name if e is None else keys.text(e) if e["where"] not in ("none", "panel") else "%s: %s" % (name, keys.text(e))
+
+
 def _on(context):
     s = context.scene.ddm
     return s.active and s.show_lines and not s.playtest and context.space_data.overlay.show_overlays
@@ -259,6 +268,12 @@ def draw_lines():
         gpu.state.blend_set("ALPHA")
         sh.bind()
         sh.uniform_float("viewportSize", (c.region.width, c.region.height))
+    if s.step == "SOLID" and s.mod == "VEHICLE":                         # where a ramp meets the deck badly, a red line
+        for _, good, ends in blockedit.fit(c.scene):
+            if ends:
+                sh.uniform_float("lineWidth", 4 if not good else 2)
+                sh.uniform_float("color", RED if not good else GREEN)
+                batch_for_shader(sh, "LINES", {"pos": ends}).draw(sh)
     tint.draw(c.scene)
     gpu.state.blend_set("ALPHA")
     sh.bind()
@@ -308,6 +323,14 @@ def draw_names():
         view.card(x, y, w, 42 * k, view.ACCENT, 9 * k)
         view.write(x + 20 * k, y + 21 * k - g * .36, make.hint, g, view.INK)
         view.write(x + 20 * k, y - 18 * k, "Esc stops", 12 * k, view.DIM)
+    elif c.scene.ddm.solid_edit is not None:
+        k, g = view.scale(), 15 * view.scale()
+        a, b = view.room(c)
+        t = "Editing the collision of \"%s\"" % c.scene.ddm.solid_edit.name
+        w = min(view.wide(t, g) + 32 * k, b - a)
+        x, y = (a + b - w) / 2, c.region.height - 84 * k
+        view.card(x, y, w, 34 * k, view.ACCENT, 8 * k)
+        view.write(x + 16 * k, y + 17 * k - g * .36, t, g, view.INK)
     if not _on(c):
         return
     from bpy_extras.view3d_utils import location_3d_to_region_2d

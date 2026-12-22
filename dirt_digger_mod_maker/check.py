@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Looks for everything the game would refuse or handle badly, says it in plain words and offers a repair.
 Levels: STOP (the game refuses the mod or the vehicle isn't made), WARN (works, but badly), TIP (nice to have)."""
+import json
 import re
 
 import bpy
 from mathutils import Matrix, Vector
 
-from . import build, moving, reach, rig, rules, follow
+from . import build, engine, keys, kit9, moving, reach, rig, rules, follow
 from .model import GEOMETRY, Vehicle, apply, extra, middle, owner, roundest, turn, tyre, wheel_centre
 from .shapes import attach, world_of
 
@@ -35,6 +36,32 @@ def words(s, out, tips=True):
         tip("Write a short description, players see it in the mod list.")
     elif len(s.text) > rules.TEXT_SHOWN:
         tip("The description has %d letters. The game shows the first 600." % len(s.text))
+
+
+def motor(s, v, ws, stop, warn):
+    """Gearbox, engine speeds and brakes (step 5, Engine and brakes)."""
+    n = engine.numbers(s) if s.kind == "wheeled" else None
+    if n:
+        g = n["gears"]
+        bad = next((i for i, x in enumerate(g) if x <= 0), None)
+        if bad is not None:
+            stop("Gear %d has a ratio of %.2f. Every gear needs a ratio above 0." % (bad + 1, g[bad]))
+        else:
+            bad = next((i for i in range(1, len(g)) if g[i] >= g[i - 1]), None)
+            if bad is not None:
+                stop("The gears must get smaller from gear 1 up (gear 1 is the strongest), but gear %d (%.2f) is not smaller than gear %d (%.2f)." % (bad + 1, g[bad], bad, g[bad - 1]))
+        if n["reverse"] <= 0:
+            stop("The reverse gear needs a ratio above 0.")
+        if engine.final_of(n, s.top_speed, max(w.ddm.radius for w in ws)) <= 0:
+            stop("The final drive needs a number above 0.")
+        i, lo, hi, mx = n["idle"], n["peak"][0], n["peak"][1], n["max"]
+        if not i < lo <= hi < mx:
+            warn("The engine speeds are not in order. They should go: idle %.0f, full torque from %.0f up to %.0f, highest %.0f rpm (each higher than the one before)." % (i, lo, hi, mx))
+        if n["friction"] < 0:
+            warn("The engine friction is below 0.")
+    b = v.brakes()
+    if min(b) < 0 or not s.park_auto and s.park_brake < 0:
+        warn("A brake is set below 0 Nm.")
 
 
 def look(scene):
@@ -102,7 +129,7 @@ def look(scene):
         if cols == {"none"}:
             bare.append(o)
         if textures is not None:
-            warn("\"%s\" uses a picture for its colour. A picture in the model's own material is not used: it gets the material's viewport colour. Baked pictures go in through \"Pictures\" in step 6." % textures.name, target=textures)
+            warn("\"%s\" uses a picture for its colour. A picture in the model's own material is not used: it gets the material's viewport colour. Baked pictures go in through \"Pictures\" in the Colours step." % textures.name, target=textures)
         if v.physics(o) and o.ddm.collision == "MANUAL":
             own = build.own_shapes(v, o)
             if not own:
@@ -137,11 +164,13 @@ def look(scene):
             tip("The wheels of the axle at %.2f m don't stand the same on both sides." % x, "axleline", "Line them up", ax[0])
         if any(w.ddm.rock for w in ax) and not (L and R):
             tip("The axle at %.2f m can only rock with a wheel on each side." % x, target=ax[0])
-    if len(ws) < 2:
+    if ws and not rules.rolls(s.kind):
+        warn("\"%s\" is a wheel, but %s has no wheels. Make it a detail." % (ws[0].name, "a tracked machine" if s.kind == "tracked" else "an attachment"), "detail", "Make it a detail", ws[0])
+    if len(ws) < 2 and rules.rolls(s.kind):
         stop("The vehicle needs wheels. Select one wheel after the other and press Wheel." if not ws else "The vehicle needs at least two wheels.")
     elif len(ws) > rules.MAX_WHEELS:
         stop("%d wheels, the game takes 16. Twin tyres count as one wheel if they are one object." % len(ws))
-    if ws:
+    if ws and rules.rolls(s.kind):
         low = min(wheel_centre(w).z - w.ddm.radius for w in ws)
         fx, rx = v.front_back()
         side = sum(wheel_centre(w).y for w in ws) / len(ws)
@@ -177,7 +206,9 @@ def look(scene):
     m = v.mass()
     if ws and s.kind == "wheeled" and s.power_kw > m:
         warn("%.0f kW in %.0f kg is more than 1 kW per kg, the game finds that odd." % (s.power_kw, m))
-    if ws:
+    if ws and rules.rolls(s.kind):
+        motor(s, v, ws, stop, warn)
+    if ws and rules.rolls(s.kind):
         c = v.com_all()
         xs, ys = [wheel_centre(w).x for w in ws], [wheel_centre(w).y for w in ws]
         if s.kind == "wheeled" and not min(xs) < c.x < max(xs):
@@ -199,7 +230,9 @@ def look(scene):
             stop("\"%s\" has no hinge, so it can't move." % o.name, "hinge", "Add a hinge", o)
             continue
         d = h.ddm
-        if d.hi - d.lo < 1.1 and v.physics(o):
+        if d.motor and (not d.motor_lever.strip() or d.motor_speed <= 0 or d.motor_nm <= 0):
+            stop("The motor of \"%s\" needs a lever, a speed and a torque above 0." % o.name, target=h)
+        if d.hi - d.lo < 1.1 and v.physics(o) and not d.all_round:
             stop("The hinge of \"%s\" turns less than about 1 degree. The game freezes such a hinge." % o.name, target=h)
         if not d.lo - .01 <= d.start <= d.hi + .01:
             stop("The hinge of \"%s\" starts outside its own limits." % o.name, "start", "Start at the nearest end", h)
@@ -234,7 +267,7 @@ def look(scene):
             stop("Cylinder \"%s\": %s." % (n, "; ".join(b for b in r.bad if b != "DEAD")), "noram", "Take it out", r.a)
             continue
         worked.add(r.moves)
-        turned.setdefault((r.moves, r.a.ddm.lever), []).append(r)
+        turned.setdefault((r.moves, keys.ram_lever(r.a)), []).append(r)
         if "DEAD" in r.bad or r.min_arm < .03:
             warn("Cylinder \"%s\" points at its own hinge somewhere on the way. It has no lever there and gets stuck. Move one of its ends away from the hinge." % n, "ramplace", "Find a better place", r.a)
         elif r.need > r.force:
@@ -258,10 +291,10 @@ def look(scene):
             stop("Cylinder \"%s\" moves %.3f m, the game takes 0.01 to 6 m." % (n, r.stroke), target=r.a)
         if r.rod >= r.bore:
             stop("Cylinder \"%s\": the rod must be thinner than the bore." % n, "ramsize", "Work out the size", r.a)
-        if r.a.ddm.lever == "aux2" and s.kind == "wheeled":
+        if keys.ram_lever(r.a) == "aux2" and s.kind == "wheeled":
             tip("Cylinder \"%s\" is on Extra 2: its keys (Home and End) work in work mode (B)." % n, target=r.a)
-        if s.kind == "trailer" and r.a.ddm.lever != "tip":
-            warn("Cylinder \"%s\": a trailer has no driver. Only the tipping keys work on it." % n, "ramtip", "Use the tipping keys", r.a)
+        if s.kind == "trailer" and keys.GROUP.get(keys.ram_lever(r.a)) != "tip":
+            tip("Cylinder \"%s\": a trailer has no keys for it. It is worked from the work panel (; from the towing machine) or a work station on foot." % n, target=r.a)
     for (part, lever), rs in turned.items():
         if len(rs) > 2:
             stop("%d cylinders push \"%s\". The game takes two at most." % (len(rs), part.name), target=rs[-1].a)
@@ -271,7 +304,7 @@ def look(scene):
     for o in v.role("MOVING"):
         if o.ddm.ramp and o in worked:
             warn("\"%s\" is a ramp and has a cylinder too. The game folds ramps by itself." % o.name, "noramp", "It's no ramp", o)
-        if v.hinge(o) and o not in worked and not o.ddm.ramp and not extra(v.hinge(o)).get("motor") and v.hinge(o) is not v.bends():
+        if v.hinge(o) and o not in worked and not o.ddm.ramp and not v.hinge(o).ddm.motor and not extra(v.hinge(o)).get("motor") and v.hinge(o) is not v.bends():
             tip("\"%s\" has no cylinder, so it swings loose." % o.name, "ram", "Add a cylinder", o)
 
     # ---- load
@@ -299,23 +332,25 @@ def look(scene):
                 warn("The bed would tip forward, over the cab. Beds that were tested in the game go from -48 to 0 degrees.", "tipback", "Tip it backward", h)
 
     # ---- places
-    if s.kind == "wheeled":
+    if rules.has_seat(s.kind):
         for r, t in (("SEAT", "a driver's seat"), ("CAM", "the driver's eyes"), ("EXIT", "a way out beside the door")):
             if not v.one(r):
                 stop("The vehicle needs %s." % t, "seat", "Place it for me")
         if v.one("HITCH"):
-            tip("A trailer coupling on a truck does nothing. To pull trailers add a tow point.", target=v.one("HITCH"))
-        if not v.one("TOW"):
+            tip("A trailer coupling on a machine that drives does nothing. To pull trailers add a tow point.", target=v.one("HITCH"))
+        if not v.one("TOW") and not v.one("FIFTH") and s.kind == "wheeled":
             tip("Without a tow point it can't pull trailers.", "tow", "Add one")
         e = v.one("EXIT")
-        if e and ws and abs(e.matrix_world.translation.y) < max(abs(wheel_centre(w).y) for w in ws):
+        if e and s.kind == "tracked" and abs(e.matrix_world.translation.y) < s.trk_yc + s.trk_width / 2:
+            warn("The way out lies inside the tracks, the driver would get stuck.", target=e)
+        if e and s.kind == "wheeled" and ws and abs(e.matrix_world.translation.y) < max(abs(wheel_centre(w).y) for w in ws):
             warn("The way out lies inside the vehicle, the driver would get stuck.", "exit", "Move it outside", e)
-    else:
+    elif s.kind == "trailer":
         if not v.one("HITCH"):
             stop("A trailer needs a coupling at the front of its drawbar.", "hitch", "Add one")
         elif not v.one("JACK"):
             tip("Without a support leg the drawbar lies on the ground when the trailer is unhooked.", "jack", "Add one")
-        if v.one("HITCH") and not .25 < v.one("HITCH").matrix_world.translation.z < 1.3:
+        if v.one("HITCH") and v.one("HITCH").ddm.hitch != "kingpin" and not .25 < v.one("HITCH").matrix_world.translation.z < 1.3:
             warn("The coupling is %.2f m above the ground. Trucks here tow at about 0.8 m, pickups at 0.6 m." % v.one("HITCH").matrix_world.translation.z, target=v.one("HITCH"))
     from . import points
     C = points.crowded(v)
@@ -329,19 +364,21 @@ def look(scene):
         ys = [o.matrix_world.translation.y for o in v.role("TIE")]
         if not (max(ys) > .2 and min(ys) < -.2):
             warn("All tie-down rings are on one side. Chains need rings on both sides of the deck.", "ties", "Place them for me", v.role("TIE")[0])
-    if v.one("STEERWHEEL") and s.kind == "trailer":
-        tip("A steering wheel on a trailer turns nothing.", "detail", "Make it a detail", v.one("STEERWHEEL"))
+    if v.one("STEERWHEEL") and not rules.has_steering(s.kind):
+        tip("A steering wheel turns nothing here: only a wheeled machine is steered with one.", "detail", "Make it a detail", v.one("STEERWHEEL"))
     if f is not None and not any(p.level == "STOP" for p in out):
         from . import clash
         for level, t, o in clash.report(v):
             (warn if level == "WARN" else tip)(t, target=o)
-    for r in ("SEAT", "CAM", "EXIT", "HITCH", "JACK", "TOW", "LOAD", "COM", "WINCH"):
+    for r in ("SEAT", "CAM", "EXIT", "HITCH", "JACK", "TOW", "LOAD", "COM", "WINCH", "FIFTH"):
         if len(v.role(r)) > 1:
             warn("There are %d of \"%s\". Only the first one is used." % (len(v.role(r)), v.role(r)[0].name), "extra", "Delete the others", v.role(r)[1])
     if len(v.role("STEERWHEEL")) > 1:
         o = v.role("STEERWHEEL")[1]
         warn("There are two steering wheels. Only \"%s\" turns." % v.one("STEERWHEEL").name, "detail", "Make \"%s\" a detail" % o.name, o)
     kit7(scene, v, out)
+    kit9_look(scene, v, out)
+    advice(scene, v, out)
     look.stats = (s_parts, s_tris, m)
     return out
 
@@ -361,6 +398,9 @@ def kit7(scene, v, out):
     for k in have:
         if k not in mine:
             tip("The picture \"%s\" is kept with the vehicle, but no layer uses it." % k, "textures", "Open the pictures")
+    from . import baking
+    for level, text in baking.check_lines(scene):
+        (warn if level == "WARN" else tip)(text, "textures", "Open the pictures")
     # ---- the bed
     box = v.one("LOAD")
     if box is not None and box.ddm.tip_control == "press" and s.kind == "wheeled":
@@ -430,7 +470,8 @@ def kit7(scene, v, out):
                 used += [d.pad_a, d.pad_b]
         elif d.pad not in ("DEFAULT", "none"):
             used.append(d.pad)
-        if n.lower() not in rules.LEVER_KNOWN and not (plus or minus) and d.pad in ("DEFAULT", "none"):
+        known = n.lower() in rules.LEVER_KNOWN or n.lower() == "blade" and (s.controls in rules.EXCAVATOR_CONTROLS or not s.controls and s.kind == "tracked")
+        if not known and not (plus or minus) and d.pad in ("DEFAULT", "none") and s.kind != "trailer":
             warn("%s is no lever the game knows, and it has no keys or controller. It is on no key." % w, "levers", "Open the levers")
         if len(d.label) > rules.LEVER_LABEL or len(n) > rules.LEVER_LABEL:
             stop("%s: its name or label is longer than 32 letters." % w, "levers", "Open the levers")
@@ -438,6 +479,170 @@ def kit7(scene, v, out):
             if u in owner_of and owner_of[u] != n:
                 stop("%s and \"%s\" both use %s." % (w, owner_of[u], u), "levers", "Open the levers")
             owner_of.setdefault(u, n)
+
+
+PLATE = (1.10, 1.40)                                         # where a semi trailer's kingpin and a tractor's fifth wheel usually are (the kit's: 1.25 m)
+
+
+def advice(scene, v, out):
+    """Levers without a key or on spare keys, the choice of controls, and the heights of a semi trailer and its tractor."""
+    from . import pages
+    s = scene.ddm
+    warn = lambda *a, **k: out.append(P("WARN", *a, **k))
+    tip = lambda *a, **k: out.append(P("TIP", *a, **k))
+    if s.kind != "attachment":
+        found, said = keys.for_scene(scene, v)
+        for n in pages.lever_order(found):
+            e = said[n]
+            if e["where"] == "none":
+                warn("The lever \"%s\" (%s) has no key: give it keys, or a name the game knows." % (n, keys.plain(found, n)), "levers", "Open the keys")
+            elif e["where"] == "spare" and e["lost"]:
+                tip("The lever \"%s\" is on spare keys (%s), \"%s\" has the usual ones." % (n, keys.text(e), e["lost"]), "levers", "Open the keys")
+        for level, t in pages.controls_warnings(s, v, found):
+            (warn if level == "WARN" else tip)(t, "levers", "Open the keys")
+    o = v.one("HITCH")
+    if s.kind == "trailer" and o is not None and o.ddm.hitch == "kingpin":
+        z = o.matrix_world.translation.z
+        j = v.one("JACK")
+        if not PLATE[0] <= z <= PLATE[1]:
+            warn("The kingpin is %.2f m up. A normal semi tractor's fifth wheel is about 1.25 m up: put the kingpin there, or no tractor gets under it." % z, target=o)
+        if j is None:
+            warn("A semi trailer needs landing legs: add the Support leg, or it rests on its coupler.")
+        elif float(extra(j).get("jack_m", j.matrix_world.translation.z)) - j.matrix_world.translation.z < .08:
+            warn("The landing legs hold the plate only as high as drawn. The trailer settles on them, and the tractor can't get under it.", "jackm", "Make the legs 17 cm longer", j)
+    o = v.one("FIFTH")
+    if o is not None and s.kind == "wheeled" and not PLATE[0] <= o.matrix_world.translation.z <= PLATE[1]:
+        tip("The fifth wheel is %.2f m up. Normal semi trailers have their kingpin about 1.25 m up, so they may not fit." % o.matrix_world.translation.z, target=o)
+
+
+def kit9_look(scene, v, out):
+    """Tracks, couplers, tools, the fifth wheel, lamp groups, actions and work stations."""
+    s = scene.ddm
+    stop = lambda *a, **k: out.append(P("STOP", *a, **k))
+    warn = lambda *a, **k: out.append(P("WARN", *a, **k))
+    tip = lambda *a, **k: out.append(P("TIP", *a, **k))
+    outside = lambda x, r: x and not r[0] <= x <= r[1]
+
+    # ---- tracks
+    if s.kind == "tracked":
+        ends = kit9.track_places(v)
+        two = [e for e in ("front", "rear") if len(ends[e]) == 2 and ends[e][0].matrix_world.translation.y > 0 > ends[e][1].matrix_world.translation.y]
+        if len(two) < 2:
+            stop("A tracked machine needs four track places: the middle of the front and of the rear wheel of each track, left and right.", target=next(iter(v.role("TRACK")), None))
+        if not s.trk_width:
+            stop("The tracks have no shoe width. Give the numbers of the tracks.")
+        elif outside(s.trk_width, rules.TRACK_WIDTH):
+            stop("The track shoes are %.2f m wide. The game takes %g to %g m." % (s.trk_width, *rules.TRACK_WIDTH))
+        if outside(s.trk_power, rules.TRACK_POWER) or outside(s.trk_travel_kw, tuple(x / 1000 for x in rules.TRACK_POWER)):
+            stop("The power of a tracked machine is 1 to 2,000 kW.")
+        if outside(s.trk_pull_kn, tuple(x / 1000 for x in rules.TRACK_PULL)):
+            stop("The pull of the tracks is 0.1 to 2,000 kN.")
+        if s.trk_kmh_low > s.trk_kmh_high > 0:
+            warn("The low travel range is faster than the high one.")
+        if not (s.trk_re and s.trk_xe and s.trk_yc):
+            warn("The tracks need the radius of their end wheels, how far apart they are and how long they are.")
+        if s.trk_xe and any(abs(x) > s.trk_xe + .01 for x in kit9.floats(s.trk_rollers)):
+            warn("A roller lies beyond the end wheels of its track.")
+
+    # ---- coupler and tool
+    cps = v.role("COUPLER")
+    old = kit9.a_dict(kit9.source(s).get("coupler"))
+    names = [v.tag(o) for o in cps]
+    used = kit9.coupler_names(old, [n if n.startswith("COUPLER_") else "COUPLER_" + n for n in names])
+    if len(used) > 2:
+        stop("%d coupler places. A coupler is one place (a quick-attach plate) or two (pins)." % len(used), target=cps[-1])
+    if s.kind == "attachment":
+        if not cps:
+            stop("An attachment needs its coupler: one place for a quick-attach plate, or two for pins.")
+        if not s.fits.strip():
+            stop("Say which machine this attachment goes on: its file id.")
+        elif not rules.ID_RE.match(s.fits.strip()):
+            stop("\"%s\" is no file id: 4 to 40 small letters, figures, _ or -." % s.fits)
+        if s.tool_kind == "NONE":
+            stop("Choose what tool it is: a bucket, forks or a hook.")
+        elif s.tool_kind == "bucket":
+            if len(v.role("EDGE")) < 2:
+                warn("A bucket needs a place at each end of its cutting edge, or it can't dig.")
+            if len(s.tool_cavity) < 3:
+                warn("A bucket needs its side profile (at least 3 points), or it holds nothing.")
+        if v.role("SEAT"):
+            tip("An attachment has no driver: the seat is left out.", target=v.one("SEAT"))
+    fw = v.one("FIFTH")
+    if fw is not None and s.kind == "attachment":
+        warn("A fifth wheel on an attachment does nothing.", "detail", "Make it a detail", fw)
+
+    # ---- lamp groups
+    groups = {o.ddm.group.strip() for o in v.role("LAMP") if o.ddm.group.strip()}
+    for o in v.role("LAMP"):
+        g = o.ddm.group.strip()
+        if g and not rules.ACTION_RE.match(g):
+            stop("The light group \"%s\" must be small letters, figures and _, up to 24." % g, target=o)
+    lit = {a.group.strip() for a in s.actions if a.type == "lights"}
+    for g in sorted(groups - lit):
+        warn("The light group \"%s\" has no lights action, so those lamps never come on." % g)
+
+    # ---- actions and stations
+    levers = {o.ddm.motor_lever.strip() for o in v.role("HINGE") if o.ddm.motor}
+    for o in v.role("RAM_A"):
+        own = o.ddm.lever_own.strip() or extra(o).get("lever") or o.ddm.lever
+        levers.add(own)
+        if isinstance(own, str) and own and (len(own) > 24 or " " in own or own != own.lower()):
+            stop("The lever name \"%s\" must be small letters without spaces, up to 24." % own, target=o)
+    for o in v.role("HINGE"):
+        m = extra(o).get("motor")
+        if isinstance(m, dict) and m.get("lever"):
+            levers.add(m["lever"])
+    if any(o.ddm.ramp for o in v.role("MOVING")):
+        levers.add("ramps")
+    if len(s.actions) > rules.MAX_ACTIONS:
+        stop("%d actions, the game takes %d at most." % (len(s.actions), rules.MAX_ACTIONS))
+    seen, kinds = set(), {}
+    for a in s.actions:
+        n = a.name.strip()
+        w = "Action \"%s\"" % (n or "(no name)")
+        kinds[a.type] = kinds.get(a.type, 0) + 1
+        if not rules.ACTION_RE.match(n):
+            stop("%s: its name must be small letters, figures and _, up to 24." % w)
+        elif n in levers:
+            stop("%s has the name of a lever. Give it another one." % w)
+        elif n in seen:
+            stop("Two actions are called \"%s\"." % n)
+        seen.add(n)
+        if a.type == "lights" and a.group.strip() not in groups:
+            stop("%s: no lamp has the light group \"%s\"." % (w, a.group.strip()))
+        if a.type == "sequence":
+            if not 1 <= len(a.steps) <= rules.MAX_STEPS:
+                stop("%s needs 1 to %d steps." % (w, rules.MAX_STEPS))
+            for i, t in enumerate(a.steps):
+                if t.lever.strip() not in levers:
+                    stop("%s, step %d: the machine has no lever \"%s\"." % (w, i + 1, t.lever.strip()))
+                if t.seconds and not rules.STEP_SECONDS[0] <= t.seconds <= rules.STEP_SECONDS[1]:
+                    stop("%s, step %d: a step runs %d to %d seconds." % (w, i + 1, *rules.STEP_SECONDS))
+        for k, r in rules.ACTION_RANGE.get(a.type, {}).items():
+            x = getattr(a, k)
+            if x and not r[0] - 1e-4 <= x <= r[1] + 1e-4:
+                stop("%s: %s is %g, the game takes %g to %g." % (w, a.bl_rna.properties[k].name.lower(), round(x, 2), *r))
+        if a.type == "water":
+            if not a.capacity_l:
+                stop("%s needs the size of its tank." % w)
+            if not (a.spray is not None and a.spray.ddm.role == "SPRAY"):
+                stop("%s needs a spray bar place." % w)
+    for t in ("fuel", "water"):
+        if kinds.get(t, 0) > 1:
+            stop("A machine has one %s tank action at most." % t)
+    st = v.role("STATION")
+    if len(st) > rules.MAX_STATIONS:
+        stop("%d work stations, the game takes %d at most." % (len(st), rules.MAX_STATIONS), target=st[-1])
+    for o in st:
+        r = o.ddm.radius_m
+        if outside(r, rules.STATION_RADIUS):
+            stop("The work station \"%s\" has a radius of %.2f m. The game takes %g to %g m." % (o.name, r, *rules.STATION_RADIUS), target=o)
+        rows = kit9.words(o.ddm.station_rows)
+        if len(rows) > rules.MAX_ROWS:
+            stop("The work station \"%s\" lists %d rows, the game takes %d." % (o.name, len(rows), rules.MAX_ROWS), target=o)
+        for x in rows:
+            if x not in levers and x not in seen:
+                stop("The work station \"%s\": \"%s\" is no lever or action of this machine." % (o.name, x), target=o)
 
 
 def ramp_low(v, o, h, deg):
@@ -611,13 +816,13 @@ def fix(scene, what, target=""):
             M.translation = q
             attach(h, h.parent, M)
     elif what == "ramtip":
-        o.ddm.lever = "tip"
+        o.ddm.lever, o.ddm.lever_own = "tip", ""
     elif what == "ramplace":
         r = v.ram(o)
-        part, lever, sec, th = r.moves, o.ddm.lever, o.ddm.seconds, o.ddm.tube_r
+        part, lever, sec, th, own = r.moves, o.ddm.lever, o.ddm.seconds, o.ddm.tube_r, o.ddm.lever_own
         rig.remove_ram(scene, o)
         for a in rig.guess_ram(scene, part):
-            a.ddm.lever, a.ddm.seconds, a.ddm.tube_r = lever, sec, th
+            a.ddm.lever, a.ddm.seconds, a.ddm.tube_r, a.ddm.lever_own = lever, sec, th, own
     elif what == "load":
         rig.load_box(scene, o)
     elif what == "loadparent":
@@ -641,8 +846,14 @@ def fix(scene, what, target=""):
     elif what == "tyres":
         rig.measure_wheels(scene, True)
     elif what in ("textures", "levers"):
-        s.step = "COLOURS" if what == "textures" else "MOVE"
-        return "Opened step %s" % ("6" if what == "textures" else "3")
+        from . import view
+        s.step = "COLOURS" if what == "textures" else "KEYS" if s.kind != "attachment" else "MOVE"
+        return "Opened step %d" % view.number(scene, s.step)
+    elif what == "jackm":
+        o = o or v.one("JACK")
+        z = o.matrix_world.translation.z
+        o.ddm.extra = json.dumps(dict(extra(o), jack_m=round(min(1.5, z + .17), 2)))
+        return "The legs hold the plate 17 cm higher than drawn"
     elif what == "jackleg":
         build.leg_to_jack(scene, o)
     elif what == "seat":

@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import rules
+from . import keys, rules
 from .props import BODY, MESHY
 
 AX = {"x": Vector((1, 0, 0)), "y": Vector((0, 1, 0)), "z": Vector((0, 0, 1))}
@@ -285,18 +285,26 @@ class Vehicle:
 
     def ride(self, loads=None):
         s = self.s
+        b = self.brakes()
         if not s.auto_ride:
-            return s.static_front, s.static_rear, s.brake_front, s.brake_rear
+            return s.static_front, s.static_rear, b[0], b[1]
         e, l = loads or self.loads()
         sag = s.sag
         # soft in front, where little of the load goes; the rear carries the load
-        out = [max(.008, min(.16, sag * a / max(b, 1.0))) for a, b in zip(e, l)]
+        out = [max(.008, min(.16, sag * a / max(b_, 1.0))) for a, b_ in zip(e, l)]
         if s.kind == "trailer":
             out = [max(.008, sag * e[0] / max(l[0], 1.0))] * 2
+        return round(out[0], 3), round(out[1], 3), b[0], b[1]
+
+    def brakes(self, auto=None):
+        """(front, rear) in Nm per axle: from the weight, or the numbers typed in. auto=True gives the worked out ones whatever the switch says."""
+        s = self.s
+        if not (s.auto_brake if auto is None else auto):
+            return s.brake_front, s.brake_rear
         n = max(1, len(self.axles()))
         rad = max([w.ddm.radius for w in self.wheels()] or [.5])
         b = round(self.mass() * 9.3 * rad / n, -2)
-        return round(out[0], 3), round(out[1], 3), b, b
+        return b, b
 
     # ---- cylinders
     def ram(self, a):
@@ -487,8 +495,8 @@ class Ram:
         far = h.lo if abs(h.lo) > abs(h.hi) else h.hi
         self.far = far
         self.grows = self.length(far) > self.rest
-        if d.auto_size:
-            self.reverse = d.flip if (self.grows or d.lever in ("boom", "bucket")) else not d.flip
+        if d.auto_size:                                      # a tipping key lifts; on every other lever plus pushes the cylinder out (the game turns boom, bucket and steer)
+            self.reverse = d.flip if (self.grows or not tipping(a)) else not d.flip
         self._size()
 
     def place(self, end, deg):
@@ -509,7 +517,7 @@ class Ram:
         n = 0
         for o in self.v.by.get("RAM_A", []):
             b = o.ddm.partner
-            if b is None or o.ddm.lever != self.a.ddm.lever:
+            if b is None or keys.ram_lever(o) != keys.ram_lever(self.a):
                 continue
             p, q = v_owner(self.v, o), v_owner(self.v, b)
             if {p, q} == {self.from_part, self.to_part}:
@@ -555,6 +563,11 @@ class Ram:
     @property
     def ok(self):
         return not [b for b in self.bad if b != "DEAD"]
+
+
+def tipping(a):
+    """Is this cylinder on a tipping lever (R lifts, however it has to move for that)?"""
+    return keys.GROUP.get(keys.ram_lever(a)) == "tip"
 
 
 def v_owner(v, o):

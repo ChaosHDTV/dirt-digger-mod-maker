@@ -5,6 +5,8 @@ import math
 
 import numpy as np
 
+from . import keys
+
 LEAST = .005                                                 # metres; less than this is only touching
 
 
@@ -133,7 +135,7 @@ def report(v):
     c = of_vehicle(v)
     key = (hash(np.round(c.P, 4).tobytes()), tuple(c.own), tuple(p.name for p in c.keys),
            tuple((p.name, h.ddm.lo, h.ddm.hi, h.ddm.axis) + tuple(round(x, 4) for r in h.matrix_world for x in r) for p, h in hinges.items()),
-           tuple((a.ddm.lever, a.ddm.seconds, a.ddm.partner.name if a.ddm.partner else "") for a in v.role("RAM_A")))
+           tuple((keys.ram_lever(a), a.ddm.seconds, a.ddm.partner.name if a.ddm.partner else "") for a in v.role("RAM_A")))
     if _told.get("key") != key:
         _told["key"], _told["said"] = key, work_out(v, c, hinges)
     byname = {p.name: p for p in v.parts()}
@@ -151,7 +153,7 @@ def work_out(v, c, hinges):
             if p in hinges:                                  # the cylinder moves the part that hangs on the other one
                 q = owner(a.ddm.partner if e is a else a) if a.ddm.partner else None
                 if q is v.parent_part(p) or q is v.frame:
-                    lever[p], sec[p] = a.ddm.lever, max(.2, a.ddm.seconds)
+                    lever[p], sec[p] = keys.ram_lever(a), max(.2, a.ddm.seconds)
     flaps = [p for p in hinges if p not in lever]
     rest = c.hits(pos.matrices({}))
     out, seen = [], set()
@@ -205,7 +207,7 @@ def work_out(v, c, hinges):
             tries.append((got, who, sum(up)))
         best, first = max(tries, key=lambda t: t[0]), tries[0]
         if best[0] < min(10, abs(f) * .5):
-            out.append(("WARN", "\"%s\" can't open: \"%s\" is in its way, whatever you move. Change the collision blocks in step 7 or let \"%s\" turn away further." % (p.name, best[1].name, best[1].name), p.name))
+            out.append(("WARN", "\"%s\" can't open: \"%s\" is in its way, whatever you move. Change the collision blocks (Collision step) or let \"%s\" turn away further." % (p.name, best[1].name, best[1].name), p.name))
         elif first[0] < min(10, abs(f) * .5):
             out.append(("TIP", "\"%s\" holds \"%s\" shut until it has turned away. Fine if that is your latch." % (first[1].name, p.name), p.name))
     return out

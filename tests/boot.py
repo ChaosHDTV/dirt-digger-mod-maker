@@ -5,10 +5,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-KIT7 = os.path.join(os.path.dirname(ROOT), "modding-kit-v7")
-HOME = os.path.dirname(ROOT)
+HOME = os.environ.get("DDM_PROJECT") or os.path.dirname(ROOT)      # the project folder (DDM_PROJECT when the tests lie somewhere else)
+KIT7 = os.path.join(HOME, "modding-kit-v7")
+KIT9 = os.path.join(HOME, "modding-kit-v9")
 PROJECT = os.environ.get("DDM_PROJECT") or HOME           # the project folder: old versions, check_game.py
-KIT = os.environ.get("DDM_KIT") or (KIT7 if os.path.isfile(os.path.join(KIT7, "tools", "check_pack.py")) else PROJECT)      # where tools/check_pack.py from the modding kit lies
+KIT = os.environ.get("DDM_KIT") or next((k for k in (KIT9, KIT7) if os.path.isfile(os.path.join(k, "tools", "check_pack.py"))), PROJECT)      # where tools/check_pack.py from the modding kit lies
 MODS = os.environ.get("DDM_MODS") or PROJECT                # finished mods to test with; a private copy keeps them still
 OUT = os.environ.get("DDM_OUT") or os.path.join(ROOT, "tests", "out")
 os.makedirs(OUT, exist_ok=True)

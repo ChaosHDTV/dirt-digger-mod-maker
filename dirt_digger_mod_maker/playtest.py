@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
-from . import build, importer, land, live, rig, scenery, sim, templates, track, view
+from . import build, importer, keys, land, live, rig, rules, scenery, sim, templates, track, view
 
 NAME = "Dirt Digger Playtest"
 PLACES = {**track.STATIONS, **land.PLACES}
@@ -225,7 +225,7 @@ class Stage:
     def drive_next(self):
         P = self.sim.powered()
         if len(P) < 2:
-            return self.tell("There is only one vehicle to drive. Add more in step 8")
+            return self.tell("There is only one vehicle to drive. Add more on the Playtest page")
         self.sim.select(P[(P.index(self.car) + 1) % len(P)])
         self.tell("You drive \"%s\"" % self.car.name)
 
@@ -244,7 +244,7 @@ class Stage:
     def next_target(self):
         B = self.beds()
         if not B:
-            return self.tell("No load box here. A bed gets one in step 5")
+            return self.tell("No load box here. A bed gets one in step 6")
         self.target = B[(B.index(self.takes()) + 1) % len(B)]
         self.tell("B loads \"%s\"" % self.name_of(self.target))
 
@@ -260,7 +260,7 @@ class Stage:
         """Dirt rains into the chosen bed, and only there."""
         c = c or self.takes()
         if c is None:
-            return self.tell("No load box here. A bed gets one in step 5")
+            return self.tell("No load box here. A bed gets one in step 6")
         if c.bed.volume >= self.full(c):
             return self.tell("\"%s\" is full and heaped%s" % (self.name_of(c), ". V picks another one" if len(self.beds()) > 1 else ""))
         self.sim.wake(c)
@@ -308,7 +308,7 @@ class Stage:
         t = next(iter(self.sim.free()), None)
         most = ((t.sheet.get("hitch") or {}).get("jack_travel_m") or 0) if t else 0
         if not most or t.leg is None:
-            return self.tell("No unhooked trailer with a leg that winds (step 5, Support leg)")
+            return self.tell("No unhooked trailer with a leg that winds (step 6, Support leg)")
         self.sim.wake(t)
         t.wound = max(0.0, min(most, t.wound + d * .08 * dt))
         self.tell("Support leg wound up %.0f of %.0f cm" % (t.wound * 100, most * 100), 1)
@@ -464,17 +464,9 @@ def leftovers():
 
 # ---------------------------------------------------------------- the window
 # ---------------------------------------------------------------- the keys (kit 7: "Default keys" and the sheet's "levers")
-GROUP = {n: g for g, ns in (("boom", "boom lift luff"), ("bucket", "bucket tilt crowd telescope extend"), ("tip", "tip bed body dump"), ("aux", "aux aux1"), ("swing", "swing slew rotate"),
-                           ("stick", "stick arm hoist winch"), ("aux2", "aux2 outriggers jack")) for n in ns.split()}
-TABLE = {"boom": ("I", "K"), "bucket": ("L", "J"), "tip": ("R", "F"), "aux": ("O", "U"), "swing": ("COMMA", "PERIOD"), "stick": ("Y", "H"), "aux2": ("HOME", "END")}      # (plus, minus)
-SPARE = (("INSERT", "DEL"), ("NUMPAD_8", "NUMPAD_2"), ("NUMPAD_6", "NUMPAD_4"), ("NUMPAD_9", "NUMPAD_3"), ("NUMPAD_7", "NUMPAD_1"))
-EVENT = {c: c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
-EVENT.update({n: e for n, e in zip(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"), ("ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"))})
-EVENT.update({"Insert": "INSERT", "Delete": "DEL", "Home": "HOME", "End": "END", "Up": "UP_ARROW", "Down": "DOWN_ARROW", "Left": "LEFT_ARROW", "Right": "RIGHT_ARROW", "Comma": "COMMA", "Period": "PERIOD",
-              "Slash": "SLASH", "Semicolon": "SEMI_COLON", "Apostrophe": "QUOTE", "LeftBracket": "LEFT_BRACKET", "RightBracket": "RIGHT_BRACKET", "Backslash": "BACK_SLASH", "Hyphen": "MINUS", "Equals": "EQUAL",
-              "Add": "NUMPAD_PLUS", "Subtract": "NUMPAD_MINUS", "Multiply": "NUMPAD_ASTERIX", "Divide": "NUMPAD_SLASH", "Decimal": "NUMPAD_PERIOD"})
-EVENT.update({"NumPad" + n: "NUMPAD_%d" % i for i, n in enumerate(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"))})
+EVENT = keys.EVENTS
 SHOWN = {"COMMA": ",", "PERIOD": ".", "DEL": "Delete", "INSERT": "Insert", "HOME": "Home", "END": "End", "UP_ARROW": "Up", "DOWN_ARROW": "Down", "LEFT_ARROW": "Left", "RIGHT_ARROW": "Right", "RET": "Enter",
+         "PAGE_UP": "Page Up", "PAGE_DOWN": "Page Down",
          "BACK_SLASH": "Backslash", "LEFT_BRACKET": "[", "RIGHT_BRACKET": "]", "SEMI_COLON": ";", "QUOTE": "'", "SLASH": "/", "MINUS": "-", "EQUAL": "=", "NUMPAD_PLUS": "Num +", "NUMPAD_MINUS": "Num -",
          "NUMPAD_ASTERIX": "Num *", "NUMPAD_SLASH": "Num /", "NUMPAD_PERIOD": "Num .", "ZERO": "0", "ONE": "1", "TWO": "2", "THREE": "3", "FOUR": "4", "FIVE": "5", "SIX": "6", "SEVEN": "7", "EIGHT": "8", "NINE": "9"}
 
@@ -493,33 +485,13 @@ def joints_of(c, name):
 
 
 def lever_map(c):
-    """{lever: {plus, minus, mode, label}} with the keys (event names) the game gives it: the table by its name, the sheet's "levers" over it, a clash goes on spare keys."""
+    """{lever: {plus, minus, mode, label}} with the keys (event names) the game gives it, as keys.solve works them out."""
     if "_levers" in c.__dict__:
         return c._levers
-    S = {str(k).lower(): v for k, v in (c.sheet.get("levers") or {}).items() if isinstance(v, dict)}
-    first = c.bed.lever if c.bed is not None and c.bed.tipped else None
-    names = sorted(lever_names(c), key=lambda n: (n != first, n))                  # a body that tips always first, then by name
-    own = {}
-    for n in names:
-        k = S.get(n, {}).get("keys")
-        if isinstance(k, (list, tuple)) and len(k) == 2 and EVENT.get(k[0]) and EVENT.get(k[1]):
-            own[n] = (EVENT[k[0]], EVENT[k[1]])
-    claimed = {e for p in own.values() for e in p}
-    used, spare, out = set(), [s for s in SPARE if not set(s) & claimed], {}
-    for n in names:
-        if n in own:
-            pair = own[n]
-        elif n in GROUP:
-            g = GROUP[n]
-            if g in used or set(TABLE[g]) & claimed:
-                pair = spare.pop(0) if spare else (None, None)
-            else:
-                used.add(g)
-                pair = TABLE[g]
-        else:
-            pair = (None, None)                              # a lever of its own name has no key without "keys"
-        o = S.get(n, {})
-        out[n] = dict(plus=pair[0], minus=pair[1], mode="press" if o.get("mode") == "press" else "hold", label=str(o.get("label") or n)[:32])
+    bed = c.bed.lever if c.bed is not None and c.bed.tipped else None
+    ramps = {j.motor.get("lever", "tip") for j in c.joint.values() if j.motor and j in c.ramps} - {r.lever for r in c.rams}
+    S = keys.solve(lever_names(c), c.sheet.get("kind") or "wheeled", c.sheet.get("controls") or "", c.sheet.get("levers"), bed, ramps)
+    out = {n: dict(plus=keys.EVENTS.get(d["plus"]), minus=keys.EVENTS.get(d["minus"]), mode=d["mode"], label=d["label"]) for n, d in S.items() if d["where"] != "use"}
     c._levers = out
     return out
 
@@ -676,6 +648,9 @@ class DDM_OT_playtest(bpy.types.Operator):
     def invoke(self, context, event):
         global current
         from . import ops
+        if not rules.rolls(context.scene.ddm.kind):
+            self.report({"ERROR"}, "Driving isn't simulated for this kind of machine. Try its hinges and cylinders in step 3.")
+            return {"CANCELLED"}
         b = ops.blocked(context.scene)
         if b:
             self.report({"ERROR"}, "Not yet: %s" % b[0])
@@ -1015,7 +990,7 @@ def key_text(st):
 
 
 def crew(scene):
-    """What the list in step 8 puts on the track, for Stage."""
+    """What the list in step 9 puts on the track, for Stage."""
     s = scene.ddm
     if not len(s.crew):
         return ["TRAILER"] if s.play_ready and s.kind == "wheeled" else []

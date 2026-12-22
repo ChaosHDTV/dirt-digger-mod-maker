@@ -309,7 +309,7 @@ def t_stretch():
             import traceback
             traceback.print_exc()
             ok(name + ": no crash", False)
-    for n, k in (("euro_8x8", "euro_8x8_offroad"), ("goliath_10x10", "goliath_10x10"), ("TIPPER", "TIPPER"), ("euro_dump_trailer", "euro_dump_trailer")):
+    for n, k in (("euro_8x8", "euro_8x8_offroad"), ("test_10x10", "test_10x10"), ("TIPPER", "TIPPER"), ("euro_dump_trailer", "euro_dump_trailer")):
         try:
             bed_checks(n, k)
         except Exception:
@@ -317,17 +317,17 @@ def t_stretch():
             traceback.print_exc()
             ok(n + ": bed checks no crash", False)
     try:
-        sc = get("goliath_10x10")
+        sc = get("test_10x10")
         v = Vehicle(sc)
-        print("goliath bends:", v.bends() is not None)
+        print("bends:", v.bends() is not None)
         if v.bends() is not None:
-            ok("goliath: bends gives a reason", "bends" in stretch.why(sc) and stretch.change(sc, "ALL", 1) == 0)
+            ok("bending truck: bends gives a reason", "bends" in stretch.why(sc) and stretch.change(sc, "ALL", 1) == 0)
         else:
-            check_vehicle("goliath_10x10", "goliath_10x10")
+            check_vehicle("test_10x10", "test_10x10")
     except Exception:
         import traceback
         traceback.print_exc()
-        ok("goliath no crash", False)
+        ok("bending truck: no crash", False)
     try:
         check_vehicle("TIPPER_shapes", "TIPPER", shapes=True)
     except Exception:

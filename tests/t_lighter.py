@@ -263,7 +263,7 @@ def t_lighter():
     r = run_on(sc, "tipper", 60, export=True)
     print("  messages:", lighter.last)
 
-    for name in ("euro_8x8_offroad.zip", "goliath_10x10.zip"):
+    for name in ("euro_8x8_offroad.zip", "test_10x10.zip"):
         bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, name))
         sc = bpy.context.scene
         run_on(sc, name.split(".")[0], 60, export=(name.startswith("euro")))

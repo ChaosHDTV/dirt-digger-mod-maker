@@ -1,51 +1,24 @@
 # Dirt Digger Mod Maker
 
-Build trucks, tractors, trailers, paints and building blocks for Dirt Digger inside Blender. No code, no text files.
-
-
-## Contents
-
-- [Install](#install)
-- [The quick way: start with a ready vehicle](#the-quick-way-start-with-a-ready-vehicle)
-- [The menu](#the-menu)
-- [Build from scratch](#build-from-scratch)
-- [An example: dump truck and trailer](#an-example-dump-truck-and-trailer)
-- [Your own model](#your-own-model)
-- [Take pieces off, keep them, change the size](#take-pieces-off-keep-them-change-the-size)
-- [Hydraulics and moving parts](#hydraulics-and-moving-parts)
-- [Wheels](#wheels)
-- [Axles](#axles)
-- [Steering wheel](#steering-wheel)
-- [Suspension](#suspension)
-- [Pictures instead of flat colours](#pictures-instead-of-flat-colours)
-- [Glass, mirrors, chrome and wear](#glass-mirrors-chrome-and-wear)
-- [Loading ramps, winch and tie-down rings](#loading-ramps-winch-and-tie-down-rings)
-- [Collision](#collision)
-- [Playtest](#playtest)
-- [Several vehicles together](#several-vehicles-together)
-- [Export](#export)
-- [Change a finished mod](#change-a-finished-mod)
-- [Paint mods: colours and stickers](#paint-mods-colours-and-stickers)
-- [Building blocks](#building-blocks)
-- [What the game doesn't do yet (version 0.5.6)](#what-the-game-doesnt-do-yet-version-056)
-
-The add-on is a beta and the playtest is an approximation: always try your mod in the game.
+Build trucks, tractors, trailers, semis, excavators, loaders, buckets, paints and building blocks for Dirt Digger inside Blender. No code, no text files.
 
 ## Install
 
 1. In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose **Install from Disk**.
-2. Pick **dirt_digger_mod_maker-1.14.0.zip**. Don't unpack it.
+2. Pick **dirt_digger_mod_maker-1.15.0.zip**. Don't unpack it.
 3. In the 3D view press <kbd>N</kbd>, click the tab **Dirt Digger** and start a vehicle. From then on the menu is right in the view.
 
 ## The quick way: start with a ready vehicle
 
 Press **Start with a ready vehicle**, choose a type, colours, axles and bed size. It can be driven and exported at once. Change anything you like: it is ordinary Blender geometry.
 
+Also on the list: a tracked excavator, a compact track loader, a digging bucket, a semi tractor, and a flatbed or tipping semi trailer. They are ready for the game too (tracked machines and tools can't be test driven here). The semi trailers fit the semi tractor, and each bucket fits one of the two tracked machines: choose which with **For**.
+
 ![A ready tipper truck with its hinges, cylinder and wheels marked](1_start.jpg)
 
 Orange is a hinge and how far it turns. Blue is a hydraulic cylinder. Green cylinders are driven wheels, grey ones just roll. Yellow is the middle of the weight.
 
-The nine big buttons at the bottom of the view are the steps, the same as at the top of the panel. Every step shows only the markings it needs, step 1 shows all. **Show / hide names and lines** opens a row of switches for each kind, and every step remembers your choice. **As usual** undoes it.
+The big buttons at the bottom of the view are the steps, the same as at the top of the panel. Every step shows only the markings it needs, step 1 shows all. **Show / hide names and lines** opens a row of switches for each kind, and every step remembers your choice. **As usual** undoes it.
 
 ## The menu
 
@@ -81,9 +54,11 @@ Press **Build from scratch**. You get a frame. Then open **Add**.
 
 ### Seat, way out, tow ball, lights and the other places
 
-Step 5 lists what your vehicle has. Buttons with a + add what is missing. Click one to open it. **Put a ready model here** adds a simple model: a seat, a tow ball, a lamp. **Use the model I selected** takes the piece you modelled and selected. After that the place moves with your model. A linked lamp is copied to the other side, unless it is one bar across the whole width. **Let go of its model** unties it again. The figure at the way out and the eyes are only there to help you, they don't go into the game.
+Step 6 lists what your vehicle has. Buttons with a + add what is missing. Click one to open it. **Put a ready model here** adds a simple model: a seat, a tow ball, a lamp. **Use the model I selected** takes the piece you modelled and selected. After that the place moves with your model. A linked lamp is copied to the other side, unless it is one bar across the whole width. **Let go of its model** unties it again. The figure at the way out and the eyes are only there to help you, they don't go into the game.
 
 ## An example: dump truck and trailer
+
+To see how the lights will look, open **Lights** in step 6 (or in the playtest step) and press **Show the lights**. The lenses of the lamps glow (use the Material Preview view) and soft beams come out of the lamp places, with a small glow at each lamp. Pick under **Which** to look at only the headlights, tail lights, reversing lights, work lights or beacons, and tick **Show the beams** off to keep only the glow. **Beam reach** makes the beams longer or shorter, and **Night view** dims the 3D view so the lights stand out (it is put back when you switch it off or save). A lens glows red for a tail light, orange for a beacon and warm white for the others; a beacon is drawn like a headlight, only orange, because that is what the game does for now; a lens that is part of a big mesh with one material glows all over. The picture is only for looking: the beams are an approximation, not the game's values, and nothing of it goes into the mod.
 
 A quick example, built from an empty Blender file by clicking only: a three-axle truck with a tipping bed and its own pair of cylinders, and a two-axle tipping trailer. The first cylinder spot could not work and turned red; dragging the lower ends back made it fit. Both were driven fully loaded in the playtest, tipped and exported. Some parts are rough, because it was made fast to show the steps.
 
@@ -130,7 +105,7 @@ Shorter only goes as far as there is free room. If it stops early, a tank or box
 
 ### Make it lighter
 
-The game takes 300,000 triangles. In step 9 open **Make it lighter**, choose how much to keep and press the button. Pieces nobody can see go first, then small and round things get simpler. No surface moves more than 8 mm, so it may keep more than you asked for. A big truck takes about half a minute. **Before** and **After** show the difference, **Put the old model back** undoes it.
+The game takes 300,000 triangles. In step 11 open **Make it lighter**, choose how much to keep and press the button. Pieces nobody can see go first, then small and round things get simpler. No surface moves more than 8 mm, so it may keep more than you asked for. A big truck takes about half a minute. **Before** and **After** show the difference, **Put the old model back** undoes it.
 
 ![The menu with Before and After, and the truck](32_light.jpg)
 
@@ -164,11 +139,13 @@ If a hook holds the tailgate, the tailgate stays shut until the hook has turned 
 
 ![The tailgate can't open, the hook is marked red](12_blocked.jpg)
 
-### Keys of my own
+### Groups: two ramps as one
 
-A cylinder is worked by its lever, and the lever's name puts it on its keys (the kit's table is shown in the menu). Under **Keys of my own** in step 3 you can give a lever keys, a stick or buttons of your own, make it one press all the way (for a light mast or outriggers), and give it a name for the game's controls panel. The check warns about keys the game already uses and about a key on two levers.
+Left and right ramps, gates, legs and pairs of cylinders are grouped by themselves when they are mirror images. A group has one slider, one set of angles, motor and lever, and cylinders share size and mount. Tick **Own** on a member to leave that one alone, or press **Ungroup**. To group by hand, select two parts with Shift and press **Group the selected**: the last one clicked gives its values. **Make the other side** builds the partner of a single ramp or gate, with its hinge, cylinders and blocks. In the game everything on the same lever moves together.
 
-On an articulated machine, **Frames roll up to °** lets the two frames roll against each other, so both keep their wheels on the ground over a ridge.
+### Levers and keys
+
+A cylinder, a hinge with a motor or a ramp is worked by a lever, and the lever's name puts it on its keys. Step 7, **Keys and functions**, shows every lever with the keys that will really work.
 
 ### Cylinders that fit themselves
 
@@ -213,7 +190,7 @@ If a wheel is crooked or off its middle it would wobble in the game. The axle th
 
 ## Steering wheel
 
-Select the steering wheel and press **Steering wheel** in step 2, or take the ready one under Add. It turns with the front wheels. The green line is the column it turns on. If it turns the wrong way round, use **Steering wheel turns the other way** in step 4, under Steering.
+Select the steering wheel and press **Steering wheel** in step 2, or take the ready one under Add. It turns with the front wheels. The green line is the column it turns on. If it turns the wrong way round, use **Steering wheel turns the other way** in step 5, under Steering.
 
 ![A steering wheel with the green line of its column](21_steering.jpg)
 
@@ -229,17 +206,85 @@ In step 4 the axle you picked shows the room its springs have. Click another axl
 
 Open **Springs and load**: **Wheels move up and down** is the room they have, **Sinks when full** or the two **softness** sliders are how far the springs give, **Damping** stops the bouncing. **Springs** at the bottom moves the wheels up and down so you see if they touch anything.
 
-The dump area is shown as a green see-through box in step 5 and whenever it is selected. **See-through boxes** leaves only its edges.
+The dump area is shown as a green see-through box in step 6 and whenever it is selected. **See-through boxes** leaves only its edges.
 
 ![The dump area as a green box](20_dump.jpg)
 
+## Engine and brakes
+
+Step 5 holds every number of the engine, the gearbox, the brakes and the steering in one place. A trailer only has the brakes here. The numbers start from the engine you chose (or from the mod you opened) and every one of them can be changed.
+
+| | |
+|---|---|
+| **Engine** | **Choose the engine for me** picks one from the weight and the bed, or you pick a preset yourself. Power (kW, with the horse power next to it), torque (Nm) and the fuel tank are yours to change. While **Choose the engine for me** is on, the numbers of this step are greyed out; switch it off to set them. |
+| **Speed and gearbox** | The top speed, one slider for every gear (gear 1 is the strongest, each next gear is smaller), **Add a gear** and **Remove the last** (2 to 14 gears), the reverse gear, the low range and the final drive. With **Final drive from the top speed** on, the add-on works the final drive out so that the top gear reaches the top speed; take the tick off to type your own. **Reset to the preset's gears** puts the gears of the engine preset back. |
+| **Engine speed** | Idle, the two speeds between which the engine pulls its hardest, the highest speed (all in rpm), the engine's friction and inertia, the air drag area, and under **Converter** the stall speed, stall ratio, coupling ratio and the speed (km/h) from which the converter locks up. Friction and inertia follow the torque as long as you leave them alone; once you type one, it is written as it stands. |
+| **Brakes** | **Brakes from the weight** works the brakes out from the weight and the size of the wheels; the fields show the numbers it found. Take the tick off to type the front and rear brakes (Nm per axle). The parking brake is as strong as the stronger brake, or your own number. |
+| **Steering** | How far the wheels turn, the steering ratio and the turns of the steering wheel (moved here from step 4). |
+
+The check stops you when the gears don't get smaller one after the other, and warns when the engine speeds are not in order (idle, then the two peak speeds, then the highest). A mod you open shows its own numbers here, and keeps whatever the sheet had that this step has no field for.
+
+## Keys and functions
+
+Step 7. Attachments don't have it: they have no levers of their own.
+
+**Controls like** picks which of the game's machines yours is driven as. An excavator needs **Excavator**. A machine that changes tools needs **Wheel loader** or **Pickup truck**: excavator controls have no quick coupler keys.
+
+The list shows every lever by the part it moves, its keys, its controller buttons, and whether you hold the key or press once. No key does two things: a tipping body gets its keys first, then the others by name, and the rest go on spare keys. A lever with no key is marked red. Click a lever to change it: **Press new keys** (first the key that pushes, then the one that pulls), swap plus and minus, controller, one press, the name on the game's F4 panel, or back to the game's keys. **Rename the lever** changes its name everywhere it is used, and so also its keys.
+
+A trailer has no driver. The towing machine tips its bed with Page Up and Page Down; everything else is worked from the work panel (;) or a work station.
+
+**Functions** are things the machine does besides moving: **Lights** (a group of lamps with its own switch), **Sequence** (levers one after another, for example fold out and raise), **Fuel tank**, **Water tank** with a spray bar, and **Service**. **Work stations** are places on foot where Use opens the panel. Tick what a station shows; nothing ticked shows everything.
+
+## Tracked machines
+
+For an excavator or a track loader, step 4 is **Tracks**. **Measure from the model** reads the parts with "track" or "belt" in their name (else the size of the frame) and places the four track ends. Move them with <kbd>G</kbd> and the numbers follow. Travel speeds and pulling force are on the same page.
+
+A turret turns on a hinge: in step 3 tick **Turns all the way round** and **Turns by a motor**, and set its speed and strength. In step 6 add the coupler (two pins or a quick plate) and the bucket edges.
+
+## Buckets and other tools
+
+An attachment has no wheels, engine or seat. Step 4 is **Tool**: choose bucket, forks or hook (only buckets dig for now), its width, weight and volume, and the machine it goes on. **Measure the bucket from the model** reads the inside, the edge and the tooth tips from your mesh, or from its outer box if that can't be read, and says which it did. Machine and tool need the same kind of coupler, with pins the same distance apart. In the game, switch the tool's mod on together with its machine's mod.
+
+## Semi tractors and semi trailers
+
+A semi tractor has a **fifth wheel** (step 6) about 1.25 m above the ground. A semi trailer has a **kingpin** coupler at the same height and landing legs that hold its plate a little higher, so the tractor can back under it. Keep the trailer's front, lower than the plate, clear of the tractor's tail. The check says when a height is off.
+
 ## Pictures instead of flat colours
 
-Game 0.5.6 can put baked pictures on a machine: a base, wear, dirt and up to six liveries. Step 6 has **Pictures (baked textures)**: add or replace a picture from a file, add a livery with a name, choose the mapping (the model's UV or boxes), and which paints get them. The check tells you about sizes the game refuses: a side must be a power of two from 4 to 4096, at most 48 MB a file. A mod you open keeps its pictures and writes them back.
+Game 0.5.6 can put baked pictures on a machine: a base, wear, dirt and up to six liveries. Step 8 has **Pictures (baked textures)**: add or replace a picture from a file, add a livery with a name, choose the mapping (the model's UV or boxes), and which paints get them. The check tells you about sizes the game refuses: a side must be a power of two from 4 to 4096, at most 48 MB a file. A mod you open keeps its pictures and writes them back.
+
+**See the pictures on the model.** When you open a mod that has pictures (or after **Put the pictures into the mod**), the fold shows them right on the 3D model in the Material Preview view: the base, the livery you pick, then wear and dirt on top, the way the game lays them. **Show the baked pictures** switches it on and off (it puts the view into Material Preview; Solid view shows no pictures, and the line under the button says so), **Livery** picks which livery, the sliders **Wear in the viewport** and **Dirt in the viewport** change how much of them shows (1 is the amount in the sheet) and **Base picture** shows or hides the machine's own picture. It is only a picture for you: switch it off before you export (the export, the check and saving put your own materials back by themselves). An older mod without a UV map in its model can't show them.
+
+## Paint and bake: make the pictures yourself
+
+Step 8 has a fold **Paint and bake (make the pictures)**. It makes the picture layers for your vehicle without leaving Blender: a plain UV map, the shading baked into pictures, and the game's layers for the machine, a livery, wear and dirt. It runs in a second Blender in the background, so you can keep working, watch the progress bar, and stop it with **Cancel** or Esc.
+
+### Say what each material is
+
+The list shows every material of your parts with its **kind**: paint, steel, rubber, glass, wood and so on. Click a kind to change it. A kind marked <i>(guess)</i> is taken from the material's name, so pick one to be sure. To change several parts at once, pick a kind, select the parts and press **Give it to the selected**. For single faces, go into Edit Mode (Tab), select the faces and press **Give these faces another kind**: they get a material of that kind in a slot of their own.
+
+### Steps
+
+**See it before you bake.** The block <i>See it before you bake</i> has a **Preview on** button. It swaps your materials for look-alikes that show the wear and dirt of the bake right on the 3D model, in the Material Preview view (fast, studio light; edge chips and soft shadows look a little different from the bake: switch it off before you export). The **Wear** and **Dirt** sliders change the preview live, and so does one slider for each kind of wear and dirt: chips, rust, scratches, fade, grime, streaks, joints, oil and soot. You control each kind at three levels: **Wear and dirt, everywhere**, **This material** (the material of the active part, for that material alone) and **These faces / parts** (pick a kind or all, set the amount, select faces in Edit Mode or parts in Object Mode and press Apply; **Reset** takes it off). 0 is none, 1 as it is, 2 double; the final amount is everywhere x this material x these faces. The face amounts are stored on the mesh (<code>ddm_a_<kind></code>, and <code>ddm_wear</code> and <code>ddm_dirt</code> for a whole class; a face without one counts as 1) and the bake uses all three levels, so what you see is what is baked. A personal template folder can bring its own preview step: then the preview shows the template's own recipes, the sliders come from the template, and the three levels work with them too (the preview is made once, then loads at once). Preview off puts your own materials and view back; saving the file does that for you and shows the preview again afterwards.
+
+Six steps run in this order: Prepare, Unwrap, Bake, Layers, Check and Pack into the mod. Each shows if it is done, out of date (the model, a kind or a setting changed) or failed, and has its own Run button. **Do all steps** runs only what is missing or out of date, one after the other, and stops at the first one that fails. **Wear** and **Dirt** set how strong those layers are, **Livery layer** makes the layer your paints go on, **Clean inside** keeps the cab and bed clean, and the picture size (512 to 4096) and samples trade sharpness against time. **Only the selected parts** bakes just those.
+
+### The result
+
+After the check you see if it looks good, works with warnings, or has problems (stretched or flipped surfaces), in plain words, and how much the most stretched surface is stretched. **Show the preview picture** opens the preview in an image editor and **Open the work folder** opens the folder with all files. **Put the pictures into the mod** keeps the pictures with your vehicle and puts the UV maps on its parts. They then show in the Pictures fold below, mapped by the model's UV. If the check found problems, the button **Pack anyway** asks you first.
+
+### What to know
+
+- The built-in look is plain and made by rules (procedural). It is a good start, not a finished paint job.
+- You can have a personal template folder: set it in the add-on's preferences (Edit > Preferences > Add-ons > Dirt Digger Mod Maker > Personal template folder), or leave it empty and use <i>Documents / Dirt Digger Mod Maker / Templates</i>. A template can add kinds and replace any of Prepare, Unwrap, Bake and Layers. Check and Pack always stay the add-on's own.
+- **A template folder runs its own scripts** on your computer, in the background Blender. Only point the preferences at a folder that is yours. The add-on asks you once per session before it runs one.
+- The unwrap is plain: every part has its own space in the picture, and nothing is shared between parts or mirrored.
+- Nothing is downloaded, and nothing is sent anywhere.
 
 ## Glass, mirrors, chrome and wear
 
-Step 6 asks under **Surface** what a colour is in the game: paint, glass, mirror, chrome, rubber or lamp glass. You can also choose how much it wears and gets dirty. The game reads this from the colour's name, and the add-on writes the name for you.
+Step 8 asks under **Surface** what a colour is in the game: paint, glass, mirror, chrome, rubber or lamp glass. You can also choose how much it wears and gets dirty. The game reads this from the colour's name, and the add-on writes the name for you.
 
 ## Loading ramps, winch and tie-down rings
 
@@ -247,25 +292,31 @@ Under **Add**, **Loading ramps** adds a pair that reaches the ground. In the pla
 
 ![A trailer with two loading ramps, one half way down](23_ramps.jpg)
 
-In step 5 you add a **Winch**, and **Tie-down rings** in rows along both sides. The game wants 4 to 16 rings. Places where you press Use need about a metre between them, or they take the key from each other. The check finds that and gives them room.
+In step 6 you add a **Winch**, and **Tie-down rings** in rows along both sides. The game wants 4 to 16 rings. Places where you press Use need about a metre between them, or they take the key from each other. The check finds that and gives them room.
 
 ![A winch, rings and the support leg on a flat trailer](24_winch.jpg)
 
 ### See where Use works
 
-In step 5 the places where the player presses Use on foot are drawn on the model, with their real sizes: a disc round every place, half the room the game needs between two places, so two discs only touch when the spacing is right and turn red when they are too close. The winch shows a ring as far as its rope reaches and a smaller one at 1.5 m, where the machine stops. A ramp shows the arc it swings and where its tip lands, with its length and slope. The tie-down rings show the four chains of an example load. The support leg shows its foot at rest, wound down and wound up. Point at one to read its numbers. Switch it with **Show where Use works** under **Show / hide names and lines**.
+In step 6 the places where the player presses Use on foot are drawn on the model, with their real sizes: a disc round every place, half the room the game needs between two places, so two discs only touch when the spacing is right and turn red when they are too close. The winch shows a ring as far as its rope reaches and a smaller one at 1.5 m, where the machine stops. A ramp shows the arc it swings and where its tip lands, with its length and slope. The tie-down rings show the four chains of an example load. The support leg shows its foot at rest, wound down and wound up. Point at one to read its numbers. Switch it with **Show where Use works** under **Show / hide names and lines**.
 
 > The sizes come from the modding kit and from places seen in the game. The game doesn't publish how far Use reaches on foot, so the discs are "about" sizes. Winch and chains can't be tried in the Blender playtest. Please try them in the game.
 
 ### Deck, support leg and keys
 
-**Machines can drive onto it** (step 5, under Load) tells the game that machines may be driven onto this trailer or flatbed. Left on **Let the game decide**, a vehicle with ramps or tie-down rings is a deck. A support leg can wind up as well as down (**Winds up by**), and **Make the leg a moving part** turns the selected leg model into a part that slides with it.
+**Machines can drive onto it** (step 6, under Load) tells the game that machines may be driven onto this trailer or flatbed. Left on **Let the game decide**, a vehicle with ramps or tie-down rings is a deck. A support leg can wind up as well as down (**Winds up by**), and **Make the leg a moving part** turns the selected leg model into a part that slides with it.
 
 ## Collision
 
-Step 7 shows what the game can bump into, as coloured see-through boxes. Each part has its own colour. Turn off **See-through boxes** to see only the edges.
+Step 9 shows what the game can bump into, as coloured see-through boxes. Each part has its own colour. Turn off **See-through boxes** to see only the edges.
 
 ![The collision blocks of the bed and the chassis](10_solid.jpg)
+
+Every part has blocks by itself. To change them, pick the part, then press **Change these blocks**. **Edit collision** shows only this part's blocks and lets you select nothing else, until you press **Done editing** or leave the step. You can lower a ramp with the slider and keep it down while you work: what is saved is always the block's place on its part.
+
+With a block selected: **Fit** wraps it round the model again, **Wedge** slopes one end (for ramp tips and tops), **Grow** and **Shrink** change it by 2 cm on every side, **Split** cuts it in two, **Join** makes one block of several, **Turn** lays it the way the model lies. A box at the bottom left changes the amount. In Edit Mode you can make a block round the faces you selected.
+
+With the ramps down the panel says how they meet the deck, such as "3 cm step up", and marks the joint on the model. With two ramps, **Same on the other side** keeps the other one the mirror image of what you change.
 
 ## Playtest
 
@@ -311,11 +362,11 @@ Nine test stations lie beside the yard: yard, bumps, slope 15 %, axle twister, h
 
 ## Several vehicles together
 
-In step 8 press **Add a truck or trailer**. You can take vehicles that are open in this Blender, your finished mod zips (several with Ctrl) or ready ones. Opening another mod keeps the first one: each has its own scene, at the top right of the window.
+In step 10 press **Add a truck or trailer**. You can take vehicles that are open in this Blender, your finished mod zips (several with Ctrl) or ready ones. Opening another mod keeps the first one: each has its own scene, at the top right of the window.
 
 Trailers are hooked on in the order of the list. Use the arrow to change it. The tick, or a click on the name at the bottom of the view, leaves one at home without taking it off the list.
 
-A second trailer needs a tow point at the tail of the first one. Add it in step 5. The modding guide allows this, but try it in the game before you count on it.
+A second trailer needs a tow point at the tail of the first one. Add it in step 6. The modding guide allows this, but try it in the game before you count on it.
 
 <img src="panel_track.png" alt="The list of vehicles in step 8" width="277">
 
@@ -329,7 +380,7 @@ When nothing red is left, press **Export the mod zip**. **Put it into my game** 
 
 ## Change a finished mod
 
-**Open a mod zip** opens trucks, tractors, trailers, paint mods and building blocks. Tracked machines and attachments can't be opened. Only share changed mods that are yours, or with permission.
+**Open a mod zip** opens every kind of machine mod (trucks, tractors, trailers, tracked machines, attachments), paint mods and building blocks. Only share changed mods that are yours, or with permission.
 
 ### Open a .blend of a mod
 
@@ -361,6 +412,6 @@ Press **New building blocks** on the first page. Add a block, wall, barrier, ram
 
 > If the pieces don't show up in the game, open the console there and type **gp.mods.blocks 1**.
 
-## What the game doesn't do yet (version 0.5.6)
+## What the game doesn't do yet (version 0.5.8)
 
-A fifth wheel is not possible. A tracked machine can't be opened here.
+Forks and hooks don't lift anything yet; only buckets dig. The game's own machines can't take tools from a mod.

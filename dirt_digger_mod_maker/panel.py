@@ -15,7 +15,8 @@ CARD = (.07, .08, .10, 1)                                    # solid: easier to 
 
 BOX, EDGE = (.125, .14, .17, 1), (.22, .25, .30, 1)
 MARK = {"ERROR": (1, .72, .15, 1), "CANCEL": (1, .30, .25, 1), "CHECKMARK": GOOD, "INFO": (.35, .65, 1, 1), "FORWARD": ACCENT}
-ONLY_ICON = {"X": "\u00d7", "TRIA_UP": "\u25b2", "VIEWZOOM": "Show", "ADD": "+"}
+STRIPS = ((.93, .36, .36), (.95, .59, .26), (.95, .83, .30), (.47, .80, .36), (.31, .72, .93), (.55, .47, .92), (.90, .47, .80), (.62, .46, .33))       # the group colours
+ONLY_ICON = {"TRIA_DOWN": "\u25be", "TRIA_RIGHT": "\u25b8", "X": "\u00d7", "TRIA_UP": "\u25b2", "VIEWZOOM": "Show", "ADD": "+"}
 TABS = (("STEP", "This step"), ("PART", "Selected"), ("BUILD", "Add"), ("VIEW", "Settings"))
 WIDE = (300, 400, 520)                                        # what the double arrow at the top goes through
 
@@ -94,6 +95,8 @@ class Paper:
 
     def prop_enum(self, data, name, value, text=None, icon="NONE"):
         it = data.bl_rna.properties[name].enum_items.get(value)
+        if icon == "NONE" and it.icon.startswith("STRIP_COLOR_"):
+            icon, text = it.icon, ""                         # a colour to pick: a square says it
         self._add(Leaf("PICK", text if text is not None else it.name, icon, data=data, name=name, value=value, on=getattr(data, name) == value))
 
     def prop(self, data, name, text=None, icon="NONE", slider=False, toggle=False, expand=False, **_):
@@ -211,7 +214,7 @@ class Book:
         self.tab = tab
         self.tabs = []
         if not s.playtest:
-            names, g, b = dict(TABS, STEP=dict(view.steps(context.scene))[s.step]), 4 * k, 24 * k
+            names, g, b = dict(TABS, STEP=view.label(context.scene, s.step)), 4 * k, 24 * k
             p = view.prefs()
             end = [Leaf("WIDE", "\u2194")] * bool(p) + [Leaf("FOLD", "\u00ab" if side() == "LEFT" else "\u00bb")]        # wider, and fold it away
             room_ = w - 2 * pad - len(end) * (b + g) - (len(names) - 1) * g
@@ -272,7 +275,7 @@ class Book:
             return y - g
         if n.kind == "row":
             g = (2 if n.align else 5) * k
-            fixed = {i: (U * 1.05 if q.kind != "TICK" else 20 * k) for i, q in enumerate(n.kids) if isinstance(q, Leaf) and not q.text and q.kind in ("OP", "TICK")}
+            fixed = {i: (U * 1.05 if q.kind != "TICK" else 20 * k) for i, q in enumerate(n.kids) if isinstance(q, Leaf) and not q.text and q.kind in ("OP", "TICK", "TOGGLE")}
             for i, q in enumerate(n.kids):
                 if isinstance(q, Leaf) and q.kind == "PICTURE":
                     fixed[i] = U * q.size
@@ -397,6 +400,9 @@ class Book:
             c = rules.COLOUR.get(getattr(q.props, "name", "")) if q.idname == "ddm.colour" else None
             card(x, y, w, h, ACCENT if q.on and q.ok else HOT if over else SOFT if q.ok else OFF, r)
             e = 0
+            if q.icon.startswith("STRIP_COLOR_"):
+                e = 17 * k
+                card(x + p * .8, y + h / 2 - 5 * k, 10 * k, 10 * k, (*STRIPS[int(q.icon[-2:]) - 1], 1), 5 * k)
             if c:
                 from .ui import srgb_of
                 e = 17 * k
@@ -405,10 +411,13 @@ class Book:
             if q.kind == "MENU":
                 self.text("\u25be", x, y, w - p, h, f, DIM, "right")
             g = f * (1.12 if h > 34 * k else 1)
-            self.text(t, x + 5 * k + e, y, w - 10 * k - e, h, g, INK if q.on and q.ok else ink, "left" if c else "mid")
+            self.text(t, x + 5 * k + e, y, w - 10 * k - e, h, g, INK if q.on and q.ok else ink, "left" if e else "mid")
         elif q.kind in ("PICK", "TOGGLE"):
             card(x, y, w, h, (.80, .46, .06, 1) if q.on else HOT if over else SOFT, r)
-            self.text(q.text, x + 4 * k, y, w - 8 * k, h, f, WHITE if q.on or q.ok else ink, "mid")
+            if q.icon.startswith("STRIP_COLOR_") and not q.text:
+                card(x + w / 2 - 6 * k, y + h / 2 - 6 * k, 12 * k, 12 * k, (*STRIPS[int(q.icon[-2:]) - 1], 1), 4 * k)
+            else:
+                self.text(q.text or ONLY_ICON.get(q.icon, ""), x + 4 * k, y, w - 8 * k, h, f, WHITE if q.on or q.ok else ink, "mid")
         elif q.kind == "TICK":
             b = 15 * k
             card(x + 1 * k, y + (h - b) / 2, b, b, GOOD if q.on and q.ok else HOT if over else (.30, .33, .39, 1), 4 * k)

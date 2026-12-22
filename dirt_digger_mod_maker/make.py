@@ -6,7 +6,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import live, moving, ops, rig, rules, templates, view, reach
+from . import groups, live, moving, ops, rig, rules, templates, view, reach
 from .model import GEOMETRY, Vehicle, axis_of, middle, owner, up, wheel_centre
 from .shapes import Builder, attach, world_of
 
@@ -364,6 +364,9 @@ class DDM_OT_rig_wheel(ops.Base, bpy.types.Operator):
 
     def execute(self, context):
         sc = context.scene
+        if not rules.rolls(sc.ddm.kind):
+            self.report({"WARNING"}, "Only trucks, tractors and trailers have wheels")
+            return {"CANCELLED"}
         objs = [o for o in context.selected_objects if o.type in GEOMETRY]
         if not objs:
             self.report({"WARNING"}, "Click the wheel you modelled first")
@@ -527,7 +530,10 @@ class DDM_OT_add(ops.Base, bpy.types.Operator):
             "DECK": ("length", "height", "at", "rings"), "CAB": ("at", "height"), "RAMPS": ("one_wide", "length", "width", "side"), "BOX": ("length", "width", "wall"), "TUBE": ("radius", "width")}
 
     def wrong(self, v):
-        if self.kind != "FRAME" and v.frame is None:
+        kind = v.s.kind
+        if self.kind not in rules.pieces(kind):
+            return "That piece doesn't go on %s" % {"tracked": "a tracked machine", "attachment": "a tool", "trailer": "a trailer"}.get(kind, "this machine")
+        if self.kind != "FRAME" and v.frame is None and kind != "attachment":
             return "Add a frame first, or mark your own body as the frame"
         if self.kind == "FRAME" and v.frame is not None:
             return "This vehicle has a frame already"
@@ -602,6 +608,9 @@ class DDM_OT_add(ops.Base, bpy.types.Operator):
             out = add(sc, self.kind, self)
         finally:
             live.quiet(False)
+        if self.kind == "RAMPS":
+            context.view_layer.update()
+            groups.auto(sc)                                  # a new left and right ramp work as one
         ops.refresh(sc)
         ops.only(context, out)
         return {"FINISHED"}

@@ -643,6 +643,8 @@ class Job:
 def why(scene):
     """What keeps this vehicle from being stretched, in a sentence for the menu. Empty if nothing."""
     v = Vehicle(scene)
+    if scene.ddm.kind not in ("wheeled", "trailer"):
+        return "Only trucks, tractors and trailers can be made longer here. Change the model yourself, then measure it again on its own page."
     if v.frame is None:
         return "There is no frame yet"
     if v.bends() is not None:

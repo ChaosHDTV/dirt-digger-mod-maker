@@ -1169,7 +1169,7 @@ class Sim:
     def refuses(self, a, t):
         """Why a trailer can't go behind a vehicle at all, or nothing."""
         if a.tow_at is None:
-            return "This vehicle has no tow point (step 5)" if a.engine else "\"%s\" has no tow point at its tail (step 5), so nothing can be hooked behind it" % a.name
+            return "This vehicle has no tow point (step 6)" if a.engine else "\"%s\" has no tow point at its tail (step 6), so nothing can be hooked behind it" % a.name
         if t.hitch_at is None:
             return "This trailer has no coupling"
         if (a.tow_type == "ball") != (t.hitch_type == "ball"):

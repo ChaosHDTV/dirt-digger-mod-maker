@@ -5,7 +5,7 @@ Every cylinder remembers where its points were when its model last fitted (ddm.k
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .model import Vehicle, axis_of
+from .model import Vehicle, axis_of, tipping
 from .shapes import attach, world_of
 
 # known: 1 known, 12 both ends seen from both parts, 5 hinge, 2 fitted lengths, 1 grows, 6 how far both ends went in the drag that is going on
@@ -177,7 +177,7 @@ def run(scene, force=False, live=False):
             c, s = round(max(.05, lo - .004), 4), round(hi - lo + .008, 4)
             if abs(c - d.closed) > 1e-4 or abs(s - d.stroke) > 1e-4:
                 d.closed, d.stroke = c, s
-            if bool(old[20]) != r.grows and d.lever not in ("boom", "bucket"):
+            if bool(old[20]) != r.grows and tipping(a):
                 d.flip = not d.flip                          # the same key still lifts
         new[18:20] = old[18:20]
         if on:

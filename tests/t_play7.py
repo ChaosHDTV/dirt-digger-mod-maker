@@ -11,7 +11,7 @@ import bpy
 from mathutils import Matrix, Vector
 from dirt_digger_mod_maker import build, playtest, sim
 bad = 0
-PACKS = os.path.join(os.path.dirname(boot.ROOT), "modding-kit-v7", "examples", "packs")
+PACKS = os.path.join(boot.KIT7, "examples", "packs")
 
 
 def ok(what, good, more=""):

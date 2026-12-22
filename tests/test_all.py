@@ -73,7 +73,7 @@ def t_templates():
         bpy.ops.ddm.template(kind=k)
         sc = bpy.context.scene
         ok(k + ": nothing to repair", not [p for p in check.run(sc) if p.level != "TIP"], [p.text for p in check.run(sc)])
-        f = ship(sc, "t_" + k.lower())
+        f = ship(sc, "t_" + k.lower(), sc.ddm.kind in ("wheeled", "trailer"))     # check_game.py knows machines on wheels only
         png = zipfile.ZipFile(f).read("preview.png")
         ok(k + ": picture is 1024 x 512", png[16:24] == bytes.fromhex("0000040000000200"), png[16:24])
     for n, a in (("long", dict(kind="TIPPER", front_axles=2, rear_axles=3, bed_length=7.5, bed_height=1.6, paint="Berry red")), ("short", dict(kind="TIPPER", rear_axles=1, bed_length=3.0, bed_height=.5)),
@@ -198,7 +198,7 @@ def t_fixes():
 
 
 def t_import():
-    for z in ("euro_8x4.zip", "euro_dump_trailer.zip", "torvak_m4_crane_test.zip", "holtvar_b20_bulk.zip"):
+    for z in ("euro_8x4.zip", "euro_dump_trailer.zip", "test_m4_crane_test.zip", "test_b20_bulk.zip"):
         p = os.path.join(boot.MODS, z)
         if not os.path.exists(p):
             print("  (not here: %s)" % z)
@@ -232,7 +232,7 @@ def t_import():
         ok("refuses %s politely" % what, "can't be read" in str(r), r)
     f = os.path.join(boot.OUT, "TIPPER_a.zip")
     Z = zipfile.ZipFile(f)
-    for what, change in (("cut model", lambda n, d: d[:len(d) // 2] if n.endswith(".glb") else d), ("wrong kind", lambda n, d: d.replace(b'"wheeled"', b'"tracked"')), ("missing place", lambda n, d: d.replace(b'"SEAT"', b'"SOFA"') if n.startswith("machines") else d)):
+    for what, change in (("cut model", lambda n, d: d[:len(d) // 2] if n.endswith(".glb") else d), ("wrong kind", lambda n, d: d.replace(b'"wheeled"', b'"hovercraft"')), ("missing place", lambda n, d: d.replace(b'"SEAT"', b'"SOFA"') if n.startswith("machines") else d)):
         with zipfile.ZipFile(junk, "w") as q:
             for i in Z.namelist():
                 q.writestr(i, change(i, Z.read(i)))
@@ -396,7 +396,7 @@ def t_convoy():
     bpy.ops.ddm.crew_add(source="READY", value="TIPPER")
     ok("the list has them", [m.name for m in s.crew][0] == "My trailer" and [m.trailer for m in s.crew] == [True, True, False], [m.name for m in s.crew])
     try:
-        r = bpy.ops.ddm.crew_zip(directory=boot.MODS, files=[{"name": "torvak_paint.zip"}])
+        r = bpy.ops.ddm.crew_zip(directory=boot.MODS, files=[{"name": "test_paint.zip"}])
     except RuntimeError as e:
         r = str(e)
     ok("a paint mod is refused in words", "no vehicle" in str(r) and len(s.crew) == 3, r)
@@ -610,7 +610,7 @@ def t_wheels():
     c, r, b = now[2], now[0], now[1]
     ok("the wheel is coloured, the axle and the fender on it are not", len(T) > 100 and np.hypot(T[:, 0] - c.x, T[:, 2] - c.z).max() < r * 1.05 and np.ptp(T[:, 1]) < b * 1.6 and np.ptp(A[:, 0]) > np.ptp(T[:, 0]) + .2 and A[:, 1].min() < T[:, 1].min() - .2, (len(T), len(A), T.min(0), T.max(0), A.min(0), A.max(0), r, b))
     ok("the other wheels are coloured as a whole", all(sum(len(tint._kept[k]) for _, k in tint.wheel(v, q)) == len(v.corners(q)) for q in v.wheels() if q is not w))
-    for z in ("euro_8x4.zip", "goliath_10x10.zip", "euro_dump_trailer.zip"):
+    for z in ("euro_8x4.zip", "test_10x10.zip", "euro_dump_trailer.zip"):
         bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, z))
         sc = bpy.context.scene
         ws = Vehicle(sc).wheels()
@@ -828,7 +828,7 @@ def t_clash():
     h = c.hits({"b": Matrix.Translation((1.3, 1.5, 0)) @ Matrix.Rotation(math.radians(45), 4, "Z") @ Matrix.Translation((-2.5, -.5, 0))})
     ok("turned blocks too", ("a", "b") not in h and ("b", "c") in h, h)
     quiet = {}
-    for z in ("euro_8x4.zip", "goliath_10x10.zip", "torvak_c4_tipper.zip", "torvak_a6_hauler.zip", "euro_dump_trailer.zip", "torvak_m4_forester.zip"):
+    for z in ("euro_8x4.zip", "test_10x10.zip", "test_c4_tipper.zip", "test_a6_hauler.zip", "euro_dump_trailer.zip", "test_m4_forester.zip"):
         bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, z))
         v = Vehicle(bpy.context.scene)
         clash._told.clear()
@@ -1140,6 +1140,22 @@ def t_menu():
     sc = bpy.context.scene
     pick(next(o for o in Vehicle(sc).role("MOVING") if o.ddm.ramp))
     take()
+    g = sc.ddm.groups[0]                                     # the two ramps came as one group: its row opened, and unlike blocks
+    g.open = True
+    sc.ddm.step = "SOLID"
+    take()
+    bpy.ops.ddm.solid_auto()
+    g.mirror = False
+    o = bpy.context.object
+    o.location.x += .2
+    bpy.context.view_layer.update()
+    take()
+    bpy.ops.object.mode_set(mode="EDIT")                     # the button for a block round picked faces
+    take()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    sc.ddm.step = "MOVE"
+    bpy.ops.ddm.ungroup(gid=g.gid)                           # alone again, a ramp offers to group with the other
+    take()
     bpy.ops.ddm.point(role="TIE", how="ROWS")
     take()
     bpy.ops.ddm.template(kind="TIPPER")
@@ -1181,6 +1197,14 @@ def t_menu():
         sc = bpy.context.scene
         pick(Vehicle(sc).bends().ddm.target)
         take()
+    bpy.ops.ddm.template(kind="EXCAVATOR")                   # what only a tracked machine's steps show
+    pick(next(o for o in Vehicle(bpy.context.scene).parts() if o.name.startswith("Turret")))
+    take()
+    bpy.ops.ddm.edges()                                      # a clicked bucket edge has its own button
+    pick(Vehicle(bpy.context.scene).one("EDGE"))
+    take()
+    bpy.context.scene.ddm.kind = "attachment"                # what only an attachment's panel shows
+    take()
     want = set(re.findall(r'"(ddm\.[a-z_]+)"', src)) - {"ddm.own", "ddm.playtest_stop", "ddm.play_tap", "ddm.fix_all", "ddm.folder", "ddm.official", "ddm.fix", "ddm.rest", "ddm.crew_add", "ddm.crew_zip", "ddm.check", "ddm.place", "ddm.width"}
     ok("every button of the menu is in the panel", not want - seen_ops, want - seen_ops)
     names = set(re.findall(r'\.prop\([a-z_.()]+, "([a-z_0-9]+)"', src)) - {"folded", "keep_picture", "menu", "side", "bar", "big", "wide", "pose_back", "play_ready", "ui_scale"}
@@ -1459,7 +1483,7 @@ def t_follow():
     up()
     ok("bed down: gate shut, everything at rest", gate.ddm.pose == 0 and not sc.ddm.posing, (gate.ddm.pose, sc.ddm.posing))
     # pairs
-    bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, "goliath_10x10.zip")); sc = bpy.context.scene
+    bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, "test_10x10.zip")); sc = bpy.context.scene
     L, R = [next(o for o in sc.objects if o.ddm.role == "RAM_A" and "Hoist_%s" % k in o.name) for k in "LR"]
     move(sc, L, (.2, .05, -.04))
     p, q = L.matrix_world.translation, R.matrix_world.translation
@@ -1547,7 +1571,7 @@ def t_reach():
     f = os.path.join(boot.OUT, "reach.zip"); x = bpy.ops.ddm.export(filepath=f, check_existing=False); good_, words = boot.official(f)
     ok("the kit's checker takes it without a warning", x == {"FINISHED"} and good_ and "WARN" not in words.upper(), words[-500:])
     # the other trucks and the templates: try many places, always a working cylinder
-    for name in ("goliath_10x10", "euro_dump_trailer", "torvak_c4_tipper"):
+    for name in ("test_10x10", "euro_dump_trailer", "test_c4_tipper"):
         bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, name + ".zip")); sc = bpy.context.scene
         a = next(o for o in sc.objects if o.ddm.role == "RAM_A" and "Hoist" in o.name); d, b = a.ddm, a.ddm.partner; s0, bad = a.matrix_world.translation.copy(), []
         for dx, dz in ((.5, 0), (1, .1), (-.6, 0), (0, .4), (2.5, 0), (-2, .2)):
@@ -1707,7 +1731,7 @@ def t_axles():
     bpy.ops.ddm.open_mod(filepath=f)
     d = diff(a, now(bpy.context.scene))
     ok("opened again it is the same", not d, d[:6])
-    bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, "torvak_a6_hauler.zip"))
+    bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, "test_a6_hauler.zip"))
     st = playtest.Stage(bpy.context.scene, [], False)
     c, low = st.car, 1e9
     for i in range(200):
@@ -1718,7 +1742,7 @@ def t_axles():
 
 def axle_group(A):
     """An axle moves with its beam, springs and what was added."""
-    for kind in ("TIPPER", "TRAILER", "euro_8x8_offroad.zip", "goliath_10x10.zip"):
+    for kind in ("TIPPER", "TRAILER", "euro_8x8_offroad.zip", "test_10x10.zip"):
         bpy.ops.ddm.open_mod(filepath=os.path.join(boot.MODS, kind)) if kind.endswith("zip") else bpy.ops.ddm.template(kind=kind)
         sc = bpy.context.scene
         s, v = sc.ddm, Vehicle(sc)

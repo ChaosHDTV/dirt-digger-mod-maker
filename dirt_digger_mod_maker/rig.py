@@ -12,6 +12,7 @@ from .shapes import attach, world_of
 LOOK = {  # role: (empty style, size)
     "HINGE": ("ARROWS", .30), "RAM_A": ("SPHERE", .09), "RAM_B": ("SPHERE", .09), "COM": ("SPHERE", .16), "SEAT": ("CIRCLE", .22), "CAM": ("CONE", .12),
     "EXIT": ("PLAIN_AXES", .3), "LAMP": ("SINGLE_ARROW", .3), "HITCH": ("SPHERE", .08), "JACK": ("PLAIN_AXES", .2), "TOW": ("SPHERE", .07), "LOAD": ("CUBE", .5), "OTHER": ("PLAIN_AXES", .15), "WINCH": ("SPHERE", .1), "TIE": ("SPHERE", .05),
+    "COUPLER": ("SPHERE", .07), "EDGE": ("PLAIN_AXES", .12), "TRACK": ("CIRCLE", .3), "FIFTH": ("PLAIN_AXES", .25), "STATION": ("CUBE", .15), "SPRAY": ("PLAIN_AXES", .2),
 }
 
 

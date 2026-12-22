@@ -9,12 +9,13 @@ import re
 import tempfile
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
-from . import importer
+from . import importer, rules
 from .importer import ModError
 
-PLACES = ("PIN_", "CYL_", "WHL_", "SEAT", "CAM_", "EXIT_", "LAMP_", "EDGE_", "COUPLER_", "AERO_", "THRUST_", "TRACK_", "HITCH_", "JACK_", "BED_", "TOW_", "WINCH_", "TIE_")
+PLACES = ("PIN_", "CYL_", "WHL_", "SEAT", "CAM_", "EXIT_", "LAMP_", "EDGE_", "COUPLER_", "AERO_", "THRUST_", "TRACK_", "HITCH_", "JACK_", "BED_", "TOW_", "WINCH_", "TIE_", "FIFTH_", "STN_", "SPRAY_")
 FRONTS = ("AUTO", "-y", "+x", "+y", "-x")
 MOST_BYTES = 1500 * 1024 * 1024
 LOADED = set()
@@ -107,12 +108,32 @@ def clean(before, back):
                 getattr(bpy.data, k).remove(i)
 
 
+def why_not_blend(path, err=None):
+    """The reason a file can't be read as a .blend, in plain words."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+        size = os.path.getsize(path)
+    except OSError:
+        return "This file can't be opened (is it open in another program?)"
+    if head[:2] == b"PK":
+        return "This is a zip (a finished mod), not a .blend. Use \"Open a mod\" for it"
+    if head[:7] == b"BLENDER":
+        v = head[9:12].decode("ascii", "ignore")
+        if v.isdigit() and int(v) > bpy.app.version[0] * 100 + bpy.app.version[1] * 10 + 9:
+            return "This .blend was saved by a newer Blender (%s) than this one (%s). Open it in that Blender and save it again from here" % (v, bpy.app.version_string)
+        return "This .blend can't be read (%s)" % str(err or "damaged?").strip().splitlines()[0][:80]
+    if head[:4] == b"(\xb5/\xfd" or head[:2] == b"\x1f\x8b":
+        return "This .blend can't be read: it is cut off or compressed in a way this Blender does not know (%s)" % str(err or "").strip().splitlines()[0][:60]
+    return "This file can't be read as a .blend (%d bytes, it starts with %r)" % (size, head[:8])
+
+
 def load_scene(path, held):
     """The .blend's scene with the vehicle in it, appended into this file (nothing linked, the file itself left alone)."""
     if not os.path.isfile(path):
         raise ModError("This .blend file isn't there")
     if os.path.getsize(path) < 100:
-        raise ModError("This file can't be read as a .blend")
+        raise ModError(why_not_blend(path))
     if os.path.getsize(path) > MOST_BYTES:
         raise ModError("This .blend is far too big for a mod")
     try:
@@ -125,7 +146,7 @@ def load_scene(path, held):
         with bpy.data.libraries.load(path, link=False) as (src, dst):
             dst.scenes = list(src.scenes)
     except (OSError, RuntimeError, ValueError, UnicodeDecodeError, KeyError) as e:
-        raise ModError("This file can't be read as a .blend")
+        raise ModError(why_not_blend(path, e))
     sc = [s for s in dst.scenes if s is not None]
     if not sc:
         raise ModError("This .blend holds no scene")
@@ -283,12 +304,23 @@ def find_front(objs, sheet):
     mid = mean([at[n] for n in wh]) if wh else mean([o.matrix_world.translation for o in objs if o.type == "MESH" and not ucx_of(o)])
     steered = [w["node"] for w in (sheet or {}).get("wheels", []) if w.get("steer") and w.get("node") in at]
     tries = []
+    axles = [[at[w["node"]] for w in (sheet or {}).get("wheels", []) if w.get("axle") == e and w.get("node") in at] for e in ("front", "rear")]
+    if all(axles):                                           # the sheet says it outright
+        tries.append((mean(axles[0]) - mean(axles[1]), "the front and rear axles of the sheet"))
+    ends = [[at[n] for n in at if n.startswith("TRACK_") and e in n.lower()] for e in ("front", "rear")]
+    if all(ends):
+        tries.append((mean(ends[0]) - mean(ends[1]), "the track places"))
+    edge, coupler = [at[n] for n in at if n.startswith("EDGE_")], [at[n] for n in at if n.startswith("COUPLER_")]
+    if edge and coupler and not wh:
+        tries.append((mean(edge) - mean(coupler), "the coupler and the cutting edge"))
     if steered and len(steered) < len(wh):
         tries.append((mean([at[n] for n in steered]) - mid, "the steered wheels"))
     if (sheet or {}).get("kind") == "trailer" or not any(n.startswith("SEAT") for n in at):
         for n in at:
             if n.startswith("HITCH_") or n == "HITCH":
                 tries.append((at[n] - mid, "the trailer coupling"))
+    if coupler and wh:                                       # a loader sits behind its middle, but its tool is in front
+        tries.append((mean(coupler) - mid, "the coupler for tools"))
     for n in at:
         if n.startswith("SEAT"):
             tries.append((at[n] - mid, "the seat"))
@@ -313,6 +345,9 @@ class Prepared:
         self.man, self.sheet, self.glb, self.say, self.guessed, self.front, self.name = {}, {}, b"", [], False, "", ""
         self.info = []
         self.tex = {}
+        self.pieces, self.piece_of = {}, {}                    # loose pieces of a body (a frame cut into parts for modelling): they stay one part of that body
+        self.decals, self.decal_cols = {}, {}                  # loose objects of the sheet-less kind: shown, baked, never exported
+        self.quads = {}                                      # part name -> the user's own meshes (world space, after the turn), to give back after the build
 
 
 def prepare(path, front="AUTO"):
@@ -338,7 +373,7 @@ def _prepare(path, front):
         p.name = os.path.splitext(os.path.basename(path))[0]
         p.man, found = find_manifest(path, sheet)
         p.guessed = sheet is None
-        if sheet is not None and sheet.get("kind") not in ("wheeled", "trailer"):
+        if sheet is not None and sheet.get("kind") not in rules.KINDS:
             raise ModError(REFUSE % str(sheet.get("kind"))[:30])
         p.info.append("Opened %s.blend with its spec sheet %s.json." % (p.name, p.name) if sheet else "No spec sheet found next to the .blend: mass, springs, engine and hydraulics were worked out from the model. Put %s.json next to it for the exact numbers." % p.name)
         objs = list(sc.objects)
@@ -366,14 +401,28 @@ def _prepare(path, front):
         else:
             keep, turn = stage, turn_to_file(front)
         p.say += say
-        base_colours(keep)
+        loose = loose_of(objs, sheet["bodies"]) if sheet is not None else []
+        base_colours(keep + loose)
         turn_objects(sc, keep, turn)
+        if loose:
+            turn_objects(sc, loose, turn)
+            decals = [o for o in loose if is_decal(o)]
+            pieces = [o for o in loose if not is_decal(o)]
+            root = next(n for n, b in sheet["bodies"].items() if isinstance(b, dict) and not b.get("parent"))
+            p.decal_cols = {s_.material.name: tuple(s_.material.diffuse_color) for o in loose for s_ in o.material_slots if s_.material}
+            if decals:
+                p.decals = grab_quads(sc, decals, {o.name for o in decals})
+                p.say.append("%d decal object%s (%s) stay in the view for baking the pictures only; they are not part of the game model." % (len(decals), "" if len(decals) == 1 else "s", ", ".join(sorted(o.name for o in decals)[:3])))
+            if pieces:
+                p.pieces = grab_quads(sc, pieces, {o.name for o in pieces})
+                p.piece_of = {o.name: body_of(o, sheet["bodies"], root) for o in pieces}
+                p.say.append("%d piece%s of your model (%s) %s kept as part of the body %s." % (len(pieces), "" if len(pieces) == 1 else "s", ", ".join(sorted(o.name for o in pieces)[:3]), "is" if len(pieces) == 1 else "are", ", ".join(sorted(set(p.piece_of.values()))[:3])))
         sid = clean_id(str(sheet.get("id") or p.name))
         p.sheet = dict(sheet, mesh="meshes/%s.glb" % sid)
         if not p.man.get("id"):
             p.man = dict(p.man, id=sid)
         p.glb = export_glb(sc, keep)
-        from . import rules
+        p.quads = grab_quads(sc, keep, p.sheet.get("bodies") or {})
         for t in rules.tex_files(p.sheet.get("textures")):
             f = os.path.normpath(os.path.join(os.path.dirname(path), t))
             if os.path.isfile(f) and os.path.getsize(f) < 64 * 1024 * 1024:
@@ -412,6 +461,27 @@ def pick_sheet_objects(objs, sheet):
     return keep, say
 
 
+def loose_of(objs, bodies):
+    """Visible meshes the spec sheet does not list (stripes, vents, marks in an object of their own). They are shown in the view and used for baking only: never part of the game model."""
+    return [o for o in objs if o.type == "MESH" and o.name not in bodies and not ucx_of(o) and not o.hide_viewport and not o.hide_render and not o.hide_get() and len(o.data.polygons)]
+
+
+def is_decal(o):
+    """Stripes, vents, marks: an object named like a decal or sticker, or one that only carries decal materials."""
+    n = [s_.material.name.lower() for s_ in o.material_slots if s_.material]
+    return any(w in o.name.lower() for w in ("decal", "sticker")) or (bool(n) and all(("decal" in x or "sticker" in x) for x in n))
+
+
+def body_of(o, bodies, root):
+    """The body a loose piece belongs to: the listed body it hangs under, else the main body."""
+    q = o.parent
+    while q is not None:
+        if q.name in bodies:
+            return q.name
+        q = q.parent
+    return root
+
+
 def trim_sheet(sheet, objs):
     """The sheet without what names a place the .blend doesn't have. (sheet, words)"""
     have = {o.name for o in objs if o.type == "EMPTY"}
@@ -440,6 +510,22 @@ def trim_sheet(sheet, objs):
         q["tiedowns"]["rings"] = [n for n in q["tiedowns"].get("rings") or [] if ok(n)]
     if isinstance(q.get("bed"), dict) and not ok(q["bed"].get("node")):
         q.pop("bed")
+    if isinstance(q.get("tracks"), dict):
+        for k in ("front", "rear"):
+            if k in q["tracks"]:
+                q["tracks"][k] = [n for n in q["tracks"][k] or [] if ok(n)]
+    c = q.get("coupler")
+    if isinstance(c, dict) and ("plate" in c and not ok(c["plate"]) or "pins" in c and not all([ok(n) for n in c["pins"] or []])):
+        q.pop("coupler")
+    if isinstance(q.get("tool"), dict) and "edge" in q["tool"]:
+        q["tool"]["edge"] = [n for n in q["tool"]["edge"] or [] if ok(n)]
+    if isinstance(q.get("fifth_wheel"), dict) and not ok(q["fifth_wheel"].get("node")):
+        q.pop("fifth_wheel")
+    if isinstance(q.get("stations"), list):
+        q["stations"] = [t for t in q["stations"] if ok(t.get("node"))]
+    for a in (q.get("actions") or {}).values() if isinstance(q.get("actions"), dict) else ():
+        if "spray" in a and not ok(a["spray"]):
+            a.pop("spray")
     if isinstance(q.get("ramps"), dict):
         q["ramps"]["pins"] = [n for n in q["ramps"].get("pins") or [] if n in q["pins"]]
     if gone:
@@ -460,7 +546,268 @@ def build(scene, p):
         raise ModError("This .blend can't be opened: %s" % e)
     except (KeyError, IndexError, TypeError, AttributeError, ValueError) as e:
         raise ModError("This .blend's spec sheet has something unexpected in it (%s: %s)" % (type(e).__name__, e))
-    return p.say + say + (after(scene, p) if p.guessed else [])
+    return p.say + say + (after(scene, p) if p.guessed else []) + keep_quads(scene, p) + add_decals(scene, p)
+
+
+def loose_objects(scene, p, caps_by_name, view_only):
+    """Brings the loose objects of a .blend back into the scene. view_only: decals (not part of the model, kept for baking). Else pieces: children of their body, so the model still has one part."""
+    out = []
+    from . import build
+    have = list(bpy.data.materials)
+    for n, caps in sorted(caps_by_name.items()):
+        for c in caps:
+            for mn in c["mats"] or [""]:
+                if mn and not any(m.name == mn for m in have):
+                    have.append(build.make_material(mn, tuple(p.decal_cols.get(mn, (.8, .8, .8, 1)))[:3]))
+        me, why = quad_mesh(n, caps, Matrix.Identity(4), have)
+        if me is None:
+            out.append("The loose object %s could not be shown (%s)." % (n[:24], why))
+            continue
+        o = bpy.data.objects.new(n, me)
+        scene.collection.objects.link(o)
+        if view_only:
+            o["ddm_decal"] = 1
+            o.hide_render = True
+            continue
+        body = next((q for q in scene.objects if q.type == "MESH" and base_name(q.name) == p.piece_of.get(n) and not ucx_of(q)), None)
+        if body is not None:
+            o.parent = body
+            o.matrix_parent_inverse = body.matrix_world.inverted()
+    return out
+
+
+def add_decals(scene, p):
+    return loose_objects(scene, p, p.decals or {}, True) + loose_objects(scene, p, p.pieces or {}, False)
+
+
+# ---------------------------------------------------------------- the user's own quads, given back after the build
+def base_name(n):
+    return re.sub(r"\.\d{3}$", "", n or "")
+
+
+def grab_quads(sc, objs, bodies):
+    """The shapes of the parts as the user modelled them (quads and n-gons), in world space after the turn. {part name: [dict]}. Never raises."""
+    out = {}
+    vl = sc.view_layers[0]
+    Q = np.array(turn_to_file("+x").inverted(), "f8")         # the glb is read back with its front along +X: the same turn the importer's parts have
+    try:
+        vl.update()
+        with bpy.context.temp_override(scene=sc, view_layer=vl):
+            dg = bpy.context.evaluated_depsgraph_get()
+        for o in objs:
+            if o.type != "MESH" or ucx_of(o) or o.name not in bodies:
+                continue
+            try:
+                e = o.evaluated_get(dg)
+                m = e.to_mesh()
+            except RuntimeError:
+                continue
+            try:
+                if m is None or not len(m.polygons) or not len(m.vertices):
+                    continue
+                nv, nl, npoly, ne = len(m.vertices), len(m.loops), len(m.polygons), len(m.edges)
+                co = np.empty(nv * 3, "f8")
+                m.vertices.foreach_get("co", co)
+                vi = np.empty(nl, "i4")
+                m.loops.foreach_get("vertex_index", vi)
+                ls = np.empty(npoly, "i4")
+                m.polygons.foreach_get("loop_start", ls)
+                mi = np.empty(npoly, "i4")
+                m.polygons.foreach_get("material_index", mi)
+                sm = np.empty(npoly, "?")
+                m.polygons.foreach_get("use_smooth", sm)
+                ev = np.empty(ne * 2, "i4")
+                m.edges.foreach_get("vertices", ev)
+                sharp = np.zeros(ne, "?")
+                a = m.attributes.get("sharp_edge")
+                if a is not None:
+                    a.data.foreach_get("value", sharp)
+                uv = None
+                if len(m.uv_layers):
+                    uv = np.empty(nl * 2, "f4")
+                    m.uv_layers[0].uv.foreach_get("vector", uv)
+                    uv = uv.reshape(-1, 2)
+                no = np.empty(nl * 3, "f4")
+                m.corner_normals.foreach_get("vector", no)
+                M = Q @ np.array(o.matrix_world, "f8")
+                out.setdefault(o.name, []).append({
+                    "co": co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3], "vi": vi, "ls": ls, "mi": mi, "smooth": sm, "sharp": ev.reshape(-1, 2)[sharp],
+                    "uv": uv, "nor": no.reshape(-1, 3).astype("f8") @ np.linalg.inv(M[:3, :3]), "custom": bool(m.has_custom_normals),
+                    "mats": [s.material.name if s.material else "" for s in o.material_slots], "det": float(np.linalg.det(M[:3, :3]))})
+            finally:
+                e.to_mesh_clear()
+    except (RuntimeError, ValueError, TypeError, AttributeError, KeyError):
+        return {}
+    return out
+
+
+def pick_material(want, have):
+    """The imported material that carries the source's material name (exact, else without Blender's .001). None: no match."""
+    if want == "":
+        want = "Colour"
+    for m in have:
+        if m.name == want:
+            return m
+    for m in have:
+        if base_name(m.name) == base_name(want):
+            return m
+    return None
+
+
+def quad_mesh(name, caps, Pw, have):
+    """One mesh in the part's own space from the captured source meshes. (mesh, why not)"""
+    Pi = np.array(Pw.inverted(), "f8")
+    R, t = Pi[:3, :3], Pi[:3, 3]
+    mats, co, vi, ls, mi, sm, uv, nor, sharp, custom = [], [], [], [], [], [], [], [], [], any(c["custom"] for c in caps)
+    nv = nl = 0
+    anyuv = any(c["uv"] is not None for c in caps)
+    for c in caps:
+        if c["det"] < 0:
+            return None, "a mirrored (negative scale) shape"
+        names, slot, idx = c["mats"] or [""], {}, []
+        for k in np.minimum(c["mi"], len(names) - 1):
+            k = int(k)
+            if k not in slot:
+                n = names[k]
+                m = pick_material(n, have) if have else None
+                if m is None and n == "" and have:
+                    m = have[0]
+                if m is None and have:
+                    return None, "its material \"%s\" is not among the imported ones" % n[:24]
+                slot[k] = m
+            m = slot[k]
+            if m not in mats:
+                mats.append(m)
+            idx.append(mats.index(m))
+        co.append(c["co"] @ R.T + t)
+        vi.append(c["vi"] + nv)
+        ls.append(c["ls"] + nl)
+        mi.append(np.array(idx, "i4"))
+        sm.append(c["smooth"])
+        sharp.append(c["sharp"] + nv)
+        uv.append(c["uv"] if c["uv"] is not None else np.zeros((len(c["vi"]), 2), "f4"))
+        nor.append(c["nor"] @ np.linalg.inv(R))
+        nv += len(c["co"])
+        nl += len(c["vi"])
+    co, vi, ls, mi, sm = np.concatenate(co), np.concatenate(vi), np.concatenate(ls), np.concatenate(mi), np.concatenate(sm)
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(co))
+    me.vertices.foreach_set("co", co.astype("f4").reshape(-1))
+    me.loops.add(len(vi))
+    me.loops.foreach_set("vertex_index", vi.astype("i4"))
+    me.polygons.add(len(ls))
+    me.polygons.foreach_set("loop_start", ls.astype("i4"))
+    me.polygons.foreach_set("material_index", mi)
+    me.polygons.foreach_set("use_smooth", sm)
+    me.update(calc_edges=True)
+    for m in mats:
+        me.materials.append(m)
+    if anyuv:
+        me.uv_layers.new(name="UVMap").uv.foreach_set("vector", np.concatenate(uv).astype("f4").reshape(-1))
+    sharp = np.concatenate(sharp)
+    if len(sharp):
+        ne = len(me.edges)
+        ev = np.empty(ne * 2, "i4")
+        me.edges.foreach_get("vertices", ev)
+        ev = ev.reshape(-1, 2)
+        big = len(co) + 1
+        have_k = np.minimum(ev[:, 0], ev[:, 1]).astype("i8") * big + np.maximum(ev[:, 0], ev[:, 1])
+        want_k = np.minimum(sharp[:, 0], sharp[:, 1]).astype("i8") * big + np.maximum(sharp[:, 0], sharp[:, 1])
+        flag = np.isin(have_k, want_k)
+        if flag.any():
+            me.attributes.new("sharp_edge", "BOOLEAN", "EDGE").data.foreach_set("value", flag)
+    if custom:
+        n = np.concatenate(nor)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        try:
+            me.normals_split_custom_set(n.tolist())
+        except (RuntimeError, ValueError, TypeError):
+            pass
+    me.update()
+    return me, ""
+
+
+def measure(me):
+    """(box low, box high, triangles, area) of a mesh in its own space."""
+    co = np.empty(len(me.vertices) * 3, "f4")
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    me.calc_loop_triangles()
+    ar = np.empty(len(me.polygons), "f4")
+    me.polygons.foreach_get("area", ar)
+    if not len(co):
+        return np.zeros(3), np.zeros(3), 0, 0.0
+    return co.min(0), co.max(0), len(me.loop_triangles), float(ar.sum())
+
+
+def agrees(a, b):
+    """The quad mesh a against the glb mesh b: same box within 1 mm, and the same triangles or the same area within 1 %. ('' or why not)"""
+    lo0, hi0, t0, a0 = measure(a)
+    lo1, hi1, t1, a1 = measure(b)
+    if max(np.abs(lo0 - lo1).max(), np.abs(hi0 - hi1).max()) > .001:
+        return "its size differs from what the game's model has"
+    if t0 != t1 and abs(a0 - a1) > .01 * max(a1, 1e-9):
+        return "its triangles differ (%d against %d)" % (t0, t1)
+    return ""
+
+
+def keep_quads(scene, p):
+    """Gives each part the user's own quads and n-gons back in place of the triangles of the glb. Returns words about parts that stay in triangles."""
+    caps = getattr(p, "quads", None) or {}
+    if not caps:
+        return []
+    by = {}
+    for o in scene.objects:
+        if o.type == "MESH" and o.ddm.role != "SHAPE" and o.data is not None:
+            by.setdefault(base_name(o.name), []).append(o)
+    say, groups, total = [], {}, 0
+    for n in sorted(p.sheet.get("bodies") or ()):
+        objs = [o for o in by.get(n, ()) if o.name == n] or by.get(n, [])[:1]
+        if not objs:
+            continue
+        total += 1
+        groups.setdefault(objs[0].data.as_pointer(), []).append((n, objs[0]))
+    kept = 0
+    for g in groups.values():
+        glb = g[0][1].data
+        names = [n for n, _ in g]
+        if any(n not in caps for n in names):
+            if all(n not in caps for n in names):
+                continue                                         # no source of its own (a part made from a place or an empty): nothing to give back
+        new, why = None, ""
+        for n, o in g:
+            if n not in caps:
+                why = "one of the parts that share its shape has no source mesh"
+                break
+            try:
+                mine, why = quad_mesh(n, caps[n], o.matrix_world, list(glb.materials))
+                if mine is not None:
+                    why = agrees(mine, glb)
+            except (RuntimeError, ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
+                mine, why = None, "it could not be rebuilt (%s)" % str(e)[:40]
+            if mine is None:
+                break
+            if why:
+                bpy.data.meshes.remove(mine)
+                break
+            if new is None:
+                new = mine
+            else:
+                bpy.data.meshes.remove(mine)
+        if why or new is None:
+            if new is not None:
+                bpy.data.meshes.remove(new)
+            say.append("Part %s stays in triangles: %s." % (names[0] if len(names) == 1 else ", ".join(names), why or "it has no mesh of its own"))
+            continue
+        new.name = glb.name
+        for n, o in g:
+            o.data = new
+        if glb.users == 0:
+            bpy.data.meshes.remove(glb)
+        kept += len(g)
+    if total:
+        p.info.insert(0, "Kept your quads on %d of %d parts." % (kept, total))
+    return say
 
 
 # ---------------------------------------------------------------- no spec sheet: the vehicle from the names and the model
@@ -515,7 +862,7 @@ def lamp_kind(n):
     return "work"
 
 
-REFUSE = "This mod is a \"%s\". The add-on can open trucks, tractors and trailers"           # the words a zip gets too
+REFUSE = "This mod is a \"%s\". The add-on can open wheeled and tracked machines, trailers and attachments"           # the words a zip gets too
 
 
 def read_names(sc, stage, name, man):
@@ -528,14 +875,15 @@ def read_names(sc, stage, name, man):
 
     def named(*pre):
         return [e for e in empties if e.name.startswith(pre)]
-    if named("TRACK_"):
-        raise ModError(REFUSE % "tracked")
-    if named("EDGE_", "COUPLER_") and not named("WHL_"):
-        raise ModError(REFUSE % "attachment")
     hubs = named("WHL_")
-    if not hubs:
-        raise ModError("This .blend has no wheels (empties named WHL_...), so it is not a truck or a trailer. The add-on can open trucks, tractors and trailers")
-    kind = "wheeled" if any(e.name.startswith("SEAT") for e in empties) else "trailer"
+    if named("TRACK_"):
+        kind = "tracked"
+    elif named("EDGE_", "COUPLER_") and not named("WHL_", "SEAT", "HITCH_"):
+        kind = "attachment"
+    elif not hubs:
+        raise ModError("This .blend has no wheels (empties named WHL_...), no tracks (TRACK_) and no coupler (COUPLER_), so it is no machine, trailer or attachment the add-on knows")
+    else:
+        kind = "wheeled" if named("SEAT") else "trailer"
     taken, own = set(), {}
 
     # ---- wheels: the round part around each hub
@@ -669,12 +1017,12 @@ def read_names(sc, stage, name, man):
             on.append(q or enclosing(frame, list(child_of), e.matrix_world.translation) or frame)
         cyl[n] = (A, B, on[0], on[1])
     # ---- the bed: the pinned part a cylinder lifts, or the one that is named like one
-    tip = [m for m in child_of if re.search(r"bed|tub|body|dump|tipper|box", m.name, re.I) and "gate" not in m.name.lower()]
-    lifted = [c[3] for c in cyl.values() if c[3] in child_of and c[3] not in tip]
+    tip = [m for m in child_of if rules.rolls(kind) and re.search(r"bed|tub|body|dump|tipper|box", m.name, re.I) and "gate" not in m.name.lower()]
+    lifted = [c[3] for c in cyl.values() if rules.rolls(kind) and c[3] in child_of and c[3] not in tip]
     bed = max(tip or lifted, key=lambda m: volume(family(m)) if m in loose else 0) if (tip or lifted) else None
 
     # ---- the sheet
-    sheet = {"sheet": 1, "id": clean_id(name), "name": str(man.get("name") or name)[:60], "kind": kind, "shelf": "truck" if kind == "wheeled" else "trailer", "price": 90000}
+    sheet = {"sheet": 1, "id": clean_id(name), "name": str(man.get("name") or name)[:60], "kind": kind, "shelf": rules.SHELF_OF[kind], "price": 3000 if kind == "attachment" else 90000}
     group = {m: join_boxes([box[m]] + [box[d] for d, q in detail.items() if root_of(d) is m]) for m in bodies}
     sheet["bodies"] = {}
     for m in sorted(bodies, key=lambda m: (m is not frame, m.name)):
@@ -682,7 +1030,7 @@ def read_names(sc, stage, name, man):
         d = hi - lo
         mass = 0
         if m is frame:
-            mass = round(min(60000, max(200, d.x * d.y * (420 if kind == "wheeled" else 200))), -1)
+            mass = round(min(60000, max(50 if kind == "attachment" else 200, d.x * d.y * (420 if rules.has_engine(kind) else 200))), -1)
         elif m is bed:
             mass = max(20, round(d.x * d.y * 190))
         elif re.search(r"gate|flap|door|tail", m.name, re.I):
@@ -747,7 +1095,7 @@ def read_names(sc, stage, name, man):
     # ---- places
     first = lambda *pre: next(iter(named(*pre)), None)
     s0 = first("SEAT")
-    if s0 is not None and kind == "wheeled":
+    if s0 is not None and rules.has_seat(kind):
         sheet["seat"] = {"node": s0.name}
         for k, pre in (("camera", "CAM_"), ("exit", "EXIT_")):
             e = first(pre)
@@ -774,7 +1122,7 @@ def read_names(sc, stage, name, man):
     keep = [m for m in meshes if m.name in sheet["bodies"]]
     keep += [e for e in empties if e.name in sheet["pins"] or e.name in {w["node"] for w in sheet["wheels"]} or e.name == (sheet.get("seat") or {}).get("node")
              or e.name in {n for c in sheet["cylinders"].values() for n in (c["from"], c["to"])}
-             or e.name.startswith(("CAM_", "EXIT_", "LAMP_", "HITCH_", "JACK_", "TOW_", "WINCH_", "TIE_", "COUPLER_", "EDGE_", "AERO_", "THRUST_", "BED_"))]
+             or e.name.startswith(("CAM_", "EXIT_", "LAMP_", "HITCH_", "JACK_", "TOW_", "WINCH_", "TIE_", "COUPLER_", "EDGE_", "AERO_", "THRUST_", "BED_", "TRACK_", "FIFTH_", "STN_", "SPRAY_"))]
     if bed is not None:
         lo, hi = group[bed]
         d = hi - lo
@@ -828,7 +1176,9 @@ def after(scene, p):
     from .model import Vehicle
     s = scene.ddm
     s.auto_id = False
-    s.auto_ride, s.auto_drive = True, True
+    s.auto_ride, s.auto_drive, s.auto_brake, s.park_auto = True, True, True, True
+    if not rules.rolls(s.kind):
+        return after_other(scene)
     rig.guess_wheels(scene)
     v0 = Vehicle(scene)
     if v0.bends() is not None:                               # an articulated machine steers on its hinge, not on its wheels
@@ -847,6 +1197,31 @@ def after(scene, p):
     return say
 
 
+def after_other(scene):
+    """The same for a tracked machine or an attachment."""
+    from . import kit9, rig
+    from .model import Vehicle
+    s = scene.ddm
+    bpy.context.view_layer.update()
+    v = Vehicle(scene)
+    for a in v.role("RAM_A"):
+        a.ddm.auto_size = True
+    if s.kind == "attachment":
+        s.tool_kind = "bucket" if len(v.role("EDGE")) >= 2 else "NONE"
+        lo, hi = rig.box_of(v.frame)
+        s.tool_width, s.tool_mass = round(hi.y - lo.y, 2), round(v.mass())
+        return ["Weight %d kg from the shapes. Say which machine it goes on and what tool it is." % round(v.mass())]
+    for k, x in kit9.TRACK_START.items():
+        setattr(s, k, x)
+    m = kit9.measure_tracks(v)
+    if m:
+        s.trk_yc, s.trk_xe = m
+        s.trk_at = m
+        z = sum(o.matrix_world.translation.z for o in v.role("TRACK")) / len(v.role("TRACK"))
+        s.trk_re = round(max(.1, z - s.trk_belt), 3)
+        s.trk_rollers = ", ".join("%g" % round(m[1] * k, 2) for k in (-.6, -.2, .2, .6))
+    return ["Weight %d kg from the shapes. The numbers of the tracks and the engine are a start: set your own." % round(v.mass())]
+
+
 def rules_label(k):
-    from . import rules
     return rules.DRIVES.get(k, {}).get("label", k)

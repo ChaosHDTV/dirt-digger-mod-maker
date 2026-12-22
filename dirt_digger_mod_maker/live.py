@@ -12,7 +12,12 @@ _key = None
 
 def mark():
     from . import solid
-    solid.forget()
+    sc = getattr(bpy.context, "scene", None)
+    d = getattr(sc, "ddm", None)
+    if d is not None and d.step == "SOLID":
+        solid._made.clear()                                  # drawn anew; the blocks' shapes are only read again where one changed (see changed)
+    else:
+        solid.forget(bool(d is not None and d.posing))
     global _dirty, _last
     _dirty, _last = True, time.time()
 
@@ -38,6 +43,13 @@ def opened(scene):
 
 @bpy.app.handlers.persistent
 def changed(scene, depsgraph=None):
+    from . import blockedit
+    blockedit.stale()
+    if not _busy and depsgraph is not None and getattr(scene, "ddm", None) and scene.ddm.active and scene.ddm.step == "SOLID":
+        for u in depsgraph.updates:                          # a block reshaped in Edit Mode shows its new shape, also while moved
+            if u.is_updated_geometry and isinstance(u.id, bpy.types.Object) and u.id.original.ddm.role == "SHAPE":
+                from . import solid
+                solid.drop(scene.name, u.id.name)
     if not _busy and getattr(scene, "ddm", None) and scene.ddm.active and not scene.ddm.playtest and scene.ddm.mod == "VEHICLE" and scene == bpy.context.scene:
         opened(scene)
     if _busy or not getattr(scene, "ddm", None) or not scene.ddm.active or scene.ddm.playtest or scene.ddm.posing:
@@ -97,11 +109,12 @@ def tick():
         return .1
     _busy = True
     try:
-        from . import build, check, rig, solid, tint, view
+        from . import build, check, engine, rig, solid, tint, view
         solid.forget()
         tint.forget()
         if sc.ddm.mod == "VEHICLE":
             rig.measure_wheels(sc)
+            engine.ensure(sc)
             build.draw_rams(sc)
         check.run(sc)
         view.apply(sc)

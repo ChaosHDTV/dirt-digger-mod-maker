@@ -147,6 +147,39 @@ class Posing:
                 pass
 
 
+def rest_world(o):
+    """Where an object stands with nothing moved to look at it, worked out from what it remembers. The same in any pose."""
+    d = o.ddm
+    m = matrix(d.rest) if d.posed else o.matrix_basis
+    return rest_world(o.parent) @ o.matrix_parent_inverse @ m if o.parent is not None else m.copy()
+
+
+def resting(scene, f):
+    """Runs something with the vehicle at rest, then shows it moved as before. Nothing is forgotten."""
+    old = [(o, o.matrix_basis.copy()) for o in scene.objects if o.ddm.posed]
+    if not old:
+        return f()
+    layer = bpy.context.view_layer if bpy.context.scene == scene else scene.view_layers[0]
+    for o, _ in old:
+        o.matrix_basis = matrix(o.ddm.rest)
+    layer.update()
+    try:
+        return f()
+    finally:
+        for o, m in old:
+            try:
+                o.matrix_basis = m
+            except ReferenceError:
+                pass
+        layer.update()
+
+
+def blocks_changed():
+    """The collision changed: what blocks what is worked out again."""
+    if _now is not None:
+        _now.clash = None
+
+
 def v_part(v, o):
     while o is not None:
         if v.physics(o):
@@ -324,6 +357,9 @@ def pose(scene):
     if stale:
         put_back(scene)
         bpy.context.view_layer.update()
+        if s.step == "SOLID":
+            from . import solid
+            solid.warm(scene)                                # automatic blocks can't be worked out once it is moved
         _now = Posing(scene)
         _now.loads = _now.v.loads()
         _now.numbers = _now.v.rams()                         # worked out while everything stands where it belongs

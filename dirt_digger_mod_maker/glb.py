@@ -42,12 +42,14 @@ class Writer:
     def mesh(self, name, prims):
         """prims: [(material index or None, positions n*3, normals n*3 or None, triangles m*3)]"""
         out = []
-        for mat, pos, nor, tri in prims:
+        for mat, pos, nor, tri, *more in prims:
             if not len(tri):
                 continue
             p = {"attributes": {"POSITION": self._acc(np.asarray(pos, "<f4"), "VEC3", 5126, 34962, True)}}
             if nor is not None:
                 p["attributes"]["NORMAL"] = self._acc(np.asarray(nor, "<f4"), "VEC3", 5126, 34962)
+            if more and more[0] is not None:
+                p["attributes"]["TEXCOORD_0"] = self._acc(np.asarray(more[0], "<f4"), "VEC2", 5126, 34962)
             p["indices"] = self._acc(np.asarray(tri, "<u4").reshape(-1), "SCALAR", 5125, 34963)
             if mat is not None:
                 p["material"] = mat
@@ -123,8 +125,8 @@ class Reader:
         except (KeyError, IndexError, TypeError, ValueError):
             raise GlbError("the model file is damaged (a list of points can't be read)")
 
-    def mesh(self, i):
-        """[(name, rgb, metallic, rough, positions, normals or None, triangles)]"""
+    def mesh(self, i, uv=False):
+        """[(name, rgb, metallic, rough, positions, normals or None, triangles)]; with uv=True one more item: the TEXCOORD_0 points (n,2) or None"""
         out = []
         for p in self.g["meshes"][i].get("primitives", []):
             if p.get("mode", 4) != 4:
@@ -137,7 +139,15 @@ class Reader:
                 raise GlbError("the model file points outside its own data")
             m = self.g.get("materials", [])[p["material"]] if "material" in p else {}
             b = m.get("pbrMetallicRoughness", {})
-            out.append((m.get("name") or "Colour", tuple(b.get("baseColorFactor", [1, 1, 1, 1])[:3]), b.get("metallicFactor", 1.0), b.get("roughnessFactor", 1.0), pos, nor, tri))
+            row = (m.get("name") or "Colour", tuple(b.get("baseColorFactor", [1, 1, 1, 1])[:3]), b.get("metallicFactor", 1.0), b.get("roughnessFactor", 1.0), pos, nor, tri)
+            if uv:
+                tc = None
+                if "TEXCOORD_0" in p["attributes"]:
+                    tc = self.accessor(p["attributes"]["TEXCOORD_0"]).astype("f4")
+                    if tc.shape != (len(pos), 2):
+                        tc = None
+                row += (tc,)
+            out.append(row)
         return out
 
     def parents(self):

@@ -15,8 +15,8 @@ from dirt_digger_mod_maker import blendopen, build, check, importer, moving   # 
 from dirt_digger_mod_maker.model import Vehicle, wheel_centre  # noqa: E402
 
 bad = []
-HOME = os.path.dirname(boot.ROOT)                              # the project folder (the .blend files lie here)
-ROUND = ["euro_8x4", "holtvar_l18_flatbed", "torvak_a6_hauler", "goliath_equipment_trailer", "torvak_x8_flatbed", "holtvar_h840_semi", "holtvar_b22_dumper"]
+HOME = boot.HOME                              # the project folder (the .blend files lie here)
+ROUND = ["euro_8x4", "test_l18_flatbed", "test_a6_hauler", "test_equipment_trailer", "test_x8_flatbed", "test_h840_semi", "test_b22_dumper"]
 HANDLES = ("SEAT", "CAM", "EXIT", "LAMP", "WINCH", "TIE", "HITCH", "JACK", "TOW", "COM", "LOAD", "OTHER")
 
 
@@ -271,7 +271,7 @@ SENTENCE = "No spec sheet found next to the .blend: mass, springs, engine and hy
 
 
 def t_nosheet():
-    for src, name in (("euro_8x4", "my_tipper"), ("holtvar_l18_flatbed", "my_flatbed"), ("torvak_a6_hauler", "my_hauler")):
+    for src, name in (("euro_8x4", "my_tipper"), ("test_l18_flatbed", "my_flatbed"), ("test_a6_hauler", "my_hauler")):
         if not os.path.isfile(os.path.join(HOME, src + ".blend")):
             print("  (not here: %s)" % src)
             continue
@@ -377,13 +377,13 @@ def t_errors():
         except RuntimeError as e:
             r = str(e)
         ok("a sheet whose main body isn't in the .blend is refused", r != {"FINISHED"} and "main body" in str(r), r)
-        json.dump({"id": "wrongone", "kind": "tracked", "bodies": {"Chassis": {"parent": None, "mass_kg": 100}}}, open(os.path.join(d, "wrong.json"), "w"))
+        json.dump({"id": "wrongone", "kind": "hovercraft", "bodies": {"Chassis": {"parent": None, "mass_kg": 100}}}, open(os.path.join(d, "wrong.json"), "w"))
         try:
             r = bpy.ops.ddm.open_blend(filepath=os.path.join(d, "wrong.blend"))
         except RuntimeError as e:
             r = str(e)
-        ok("a tracked machine is refused like in a zip", r != {"FINISHED"} and "tracked" in str(r) and "trucks, tractors and trailers" in str(r), r)
-    for what, meshes, empties, word in (("a .blend with nothing in it", [], [], "no model"), ("a model with no wheel places", ["ErrBox"], ["PIN_ErrBox"], "no wheels"), ("a machine with tracks", ["ErrBox"], ["TRACK_F", "WHL_1"], "tracked")):
+        ok("an unknown kind of machine is refused like in a zip", r != {"FINISHED"} and "hovercraft" in str(r) and "trailers and attachments" in str(r), r)
+    for what, meshes, empties, word in (("a .blend with nothing in it", [], [], "no model"), ("a model with no wheel places", ["ErrBox"], ["PIN_ErrBox"], "no wheels"), ("tracks but no model", [], ["TRACK_F"], "no model")):
         sc = bpy.data.scenes.new("ErrScene")
         for n in meshes:
             me = bpy.data.meshes.new(n)

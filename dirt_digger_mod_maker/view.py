@@ -6,21 +6,46 @@ import math
 import bpy
 from bpy.props import StringProperty
 
+from .model import owner
+
 LAYERS = (("NAME", "Part names", "FONT_DATA"), ("HINGE", "Hinges", "CON_ROTLIKE"), ("RAM", "Cylinders", "EMPTY_SINGLE_ARROW"), ("WHEEL", "Wheels", "MESH_TORUS"), ("SPRING", "Suspension", "FORCE_HARMONIC"), ("WEIGHT", "Weight", "PIVOT_MEDIAN"),
           ("PLACE", "Equipment", "EMPTY_AXIS"), ("LOAD", "Dump area", "MESH_CUBE"), ("LAMP", "Lights", "LIGHT_SPOT"), ("SOLID", "Collision", "MESH_ICOSPHERE"))
 ALL = {k for k, _, _ in LAYERS}
-NEEDED = {"START": ALL, "PARTS": {"NAME"}, "MOVE": {"HINGE", "RAM"}, "WHEELS": {"WHEEL", "SPRING", "WEIGHT"}, "PLACES": {"PLACE", "LOAD", "LAMP"},
-          "COLOURS": set(), "PAINTS": set(), "STICKERS": {"PLACE"}, "PIECES": {"NAME"}, "HULLS": {"SOLID"}, "SOLID": {"SOLID"}, "PLAY": set(), "OUT": set()}
+NEEDED = {"START": ALL, "PARTS": {"NAME"}, "MOVE": {"HINGE", "RAM"}, "WHEELS": {"WHEEL", "SPRING", "WEIGHT"}, "ENGINE": {"WHEEL"}, "PLACES": {"PLACE", "LOAD", "LAMP"},
+          "KEYS": {"RAM"}, "COLOURS": set(), "PAINTS": set(), "STICKERS": {"PLACE"}, "PIECES": {"NAME"}, "HULLS": {"SOLID"}, "SOLID": {"SOLID"}, "PLAY": set(), "OUT": set()}
 OF = {"HINGE": "HINGE", "RAM_A": "RAM", "RAM_B": "RAM", "COM": "WEIGHT", "LOAD": "LOAD", "LAMP": "LAMP", "SHAPE": "SOLID", "SEAT": "PLACE", "CAM": "PLACE",
-      "EXIT": "PLACE", "TOW": "PLACE", "HITCH": "PLACE", "JACK": "PLACE", "WINCH": "PLACE", "TIE": "PLACE", "OTHER": "PLACE", "HELPER": "PLACE"}
-STEPS = (("START", "Start"), ("PARTS", "Parts"), ("MOVE", "Hydraulics"), ("WHEELS", "Wheels"), ("PLACES", "Equipment"), ("COLOURS", "Colours"), ("SOLID", "Collision"), ("PLAY", "Playtest"), ("OUT", "Export"))
+      "EXIT": "PLACE", "TOW": "PLACE", "HITCH": "PLACE", "JACK": "PLACE", "WINCH": "PLACE", "TIE": "PLACE", "OTHER": "PLACE", "HELPER": "PLACE",
+      "COUPLER": "PLACE", "EDGE": "PLACE", "TRACK": "PLACE", "FIFTH": "PLACE", "STATION": "PLACE", "SPRAY": "PLACE"}
+STEPS = (("START", "Start"), ("PARTS", "Parts"), ("MOVE", "Hydraulics"), ("WHEELS", "Wheels"), ("ENGINE", "Engine"), ("PLACES", "Equipment"), ("KEYS", "Keys"), ("COLOURS", "Colours"), ("SOLID", "Collision"), ("PLAY", "Playtest"), ("OUT", "Export"))
 OTHERS = {"PAINT": (("START", "Start"), ("PAINTS", "Paints"), ("STICKERS", "Stickers"), ("OUT", "Export")), "BLOCKS": (("START", "Start"), ("PIECES", "Pieces"), ("HULLS", "Collision"), ("OUT", "Export"))}
 CARD, SOFT, OFF, HOT, ACCENT = (.07, .08, .10, .90), (.17, .19, .23, 1), (.11, .12, .15, 1), (.27, .30, .36, 1), (1, .62, .13, 1)
 INK, WHITE, DIM, GOOD, RED = (.08, .07, .05), (1, 1, 1), (.66, .70, .76), (.33, .90, .45, 1), (1, .25, .22, 1)
 
 
 def steps(scene):
-    return OTHERS.get(scene.ddm.mod, STEPS)
+    """(key, short name) of the steps this mod and kind of machine have."""
+    if scene.ddm.mod in OTHERS:
+        return OTHERS[scene.ddm.mod]
+    kind = scene.ddm.kind
+    if kind == "tracked":
+        return tuple((k, "Tracks" if k == "WHEELS" else t) for k, t in STEPS)
+    if kind == "attachment":                                 # no engine and no levers of its own
+        return tuple((k, "Tool" if k == "WHEELS" else t) for k, t in STEPS if k not in ("ENGINE", "KEYS"))
+    return STEPS
+
+
+def label(scene, step):
+    return dict(steps(scene)).get(step) or dict(STEPS).get(step, step)
+
+
+def number(scene, step):
+    """The number on a step's button, for texts that send somebody there."""
+    keys = [k for k, _ in steps(scene)]
+    return keys.index(step) + 1 if step in keys else [k for k, _ in STEPS].index(step) + 1
+
+
+def at(scene, step):
+    return "step %d" % number(scene, step)
 
 
 def switches(scene):
@@ -58,7 +83,10 @@ def layers(scene):
     s = scene.ddm
     if not s.show_lines:
         return set()
-    return set(remembered(s).get(s.step, NEEDED[s.step])) & ALL
+    need = NEEDED[s.step]
+    if s.step == "WHEELS" and s.kind in ("tracked", "attachment"):
+        need = need | {"PLACE"}
+    return set(remembered(s).get(s.step, need)) & ALL
 
 
 def apply(scene, spare=True):
@@ -77,6 +105,8 @@ def apply(scene, spare=True):
         if k is None or o.name not in vl.objects:
             continue
         hide = k not in on
+        if k == "SOLID" and s.solid_edit is not None:        # while editing: only the part's own blocks
+            hide = o.parent is None or owner(o.parent) is not s.solid_edit
         if hide and o.select_get(view_layer=vl):
             if spare:
                 continue
@@ -87,6 +117,12 @@ def apply(scene, spare=True):
 
 def changed(self, context):
     """Another step was picked."""
+    from . import blockedit, moving, solid
+    sc = self.id_data
+    if sc.ddm.step != "SOLID":
+        blockedit.leave(sc)
+    elif sc.ddm.posing:
+        moving.resting(sc, lambda: solid.warm(sc))
     apply(self.id_data, False)
     redraw()
 
@@ -251,15 +287,23 @@ def sliders(scene):
             return []
         k = L.stickers[min(L.sticker, len(L.stickers) - 1)]
         return [("@u", "Left to right", k.u, 0.0, "%.0f %%" % (k.u * 100)), ("@v", "Top to bottom", k.v, 0.0, "%.0f %%" % (k.v * 100)), ("@width", "Width", min(1, k.width / 8), 0.0, "%.2f m" % k.width)]
-    if s.step == "MOVE":
+    if s.step in ("MOVE", "SOLID"):
+        from . import groups
         v = Vehicle(scene)
-        A, out = moving.angles(v), []
-        for p in v.role("BED", "GATE", "MOVING"):
+        A, out, done = moving.angles(v), [], set()
+        only = None
+        if s.step == "SOLID":
+            p = s.solid_edit or s.solid_part
+            only = [p] if p is not None and p.name in scene.objects else []
+        for p in v.role("BED", "GATE", "MOVING") if only is None else only:
             h = v.hinge(p)
-            if h:
+            g, m = groups.of(scene, p)
+            if h and not (g and g.gid in done and not p.ddm.own_values):
+                if g and not p.ddm.own_values:
+                    done.add(g.gid)
                 far, near = moving.ends(h)
                 both = abs(near) > .5 and far * near < 0
-                out.append((p.name, p.name, (p.ddm.pose - (p.ddm.pose_back if both else 0)) / 100, -1.0 if both else 0.0, "%.0f°" % abs(A.get(p, 0))))
+                out.append((p.name, "%s (%d)" % (g.name, len(m)) if g and not p.ddm.own_values else p.name, (p.ddm.pose - (p.ddm.pose_back if both else 0)) / 100, -1.0 if both else 0.0, "%.0f°" % abs(A.get(p, 0))))
         return out[:6]
     if s.step == "WHEELS":
         W = [o for o in scene.objects if o.ddm.role == "WHEEL"]

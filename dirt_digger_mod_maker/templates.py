@@ -15,30 +15,46 @@ ITEMS = [
     ("TRAILER", "Tipper trailer", "Drawbar trailer with a tipping bed and a tailgate"),
     ("FLATTRAILER", "Flatbed trailer", "Low drawbar trailer with a flat deck"),
     ("TRACTOR", "Farm tractor", "Tractor with big rear wheels and a rear lift"),
+    ("EXCAVATOR", "Tracked excavator", "Slewing top with cab, boom, stick, quick coupler and dozer blade"),
+    ("CTL", "Compact track loader", "Tracks, lift arms and a quick-attach plate"),
+    ("BUCKET", "Digging bucket", "An attachment for the excavator or the track loader"),
+    ("SEMI", "Semi tractor", "Six wheels, twin tyres and a fifth wheel"),
+    ("FLATSEMI", "Flatbed semi trailer", "Kingpin, landing legs and tie-down rings"),
+    ("TIPSEMI", "Tipping semi trailer", "Kingpin, landing legs and a tipping body"),
 ]
-NAMES = {"TIPPER": "My Tipper", "FLATBED": "My Flatbed", "TRAILER": "My Tipper Trailer", "FLATTRAILER": "My Flatbed Trailer", "TRACTOR": "My Tractor"}
+NAMES = {"TIPPER": "My Tipper", "FLATBED": "My Flatbed", "TRAILER": "My Tipper Trailer", "FLATTRAILER": "My Flatbed Trailer", "TRACTOR": "My Tractor",
+         "EXCAVATOR": "My Excavator", "CTL": "My Track Loader", "BUCKET": "My Digging Bucket", "SEMI": "My Semi Tractor", "FLATSEMI": "My Flatbed Semi", "TIPSEMI": "My Tipper Semi"}
+TEXTS = {"TIPPER": "A cab-over truck with a tipping bed. The tailgate opens by itself when the bed goes up.", "FLATBED": "A cab-over truck with a flat deck.",
+         "TRAILER": "A drawbar trailer with a tipping bed. Hook it on a tow pin.", "FLATTRAILER": "A low drawbar trailer with a flat deck.", "TRACTOR": "A farm tractor with a rear lift and a tow pin.",
+         "EXCAVATOR": "A tracked excavator with a slewing top, a quick coupler and a dozer blade.", "CTL": "A compact track loader with a quick-attach plate.",
+         "BUCKET": "A digging bucket. It goes on the machine it says, switched on with that machine's mod.", "SEMI": "A semi tractor with a fifth wheel.",
+         "FLATSEMI": "A flatbed semi trailer with landing legs and tie-down rings.", "TIPSEMI": "A tipping semi trailer with landing legs."}
 
 
-def make(scene, kind, paint="Petrol", second="Silver", front_axles=1, rear_axles=2, bed_length=5.2, bed_height=1.0):
+def make(scene, kind, paint="Petrol", second="Silver", front_axles=1, rear_axles=2, bed_length=5.2, bed_height=1.0, tool_for="CTL"):
     """Builds a template into an empty scene. Returns the frame."""
+    from . import starters
     s = scene.ddm
     s.active = True
     c = (paint, rules.COLOUR[paint]), (second, rules.COLOUR[second])
-    s.kind = "trailer" if kind in ("TRAILER", "FLATTRAILER") else "wheeled"
-    if kind == "TRACTOR":
+    s.kind = starters.KINDS.get(kind) or ("trailer" if kind in ("TRAILER", "FLATTRAILER") else "wheeled")
+    if kind in starters.KINDS:
+        f = starters.make(scene, kind, c, rear_axles, bed_length, bed_height, tool_for)
+    elif kind == "TRACTOR":
         f = tractor(scene, c)
     elif s.kind == "trailer":
         f = trailer(scene, c, kind == "TRAILER", max(1, min(3, rear_axles)), bed_length, bed_height)
     else:
         f = truck(scene, c, kind == "TIPPER", front_axles, rear_axles, bed_length, bed_height)
     s.name = NAMES[kind]
-    s.text = {"TIPPER": "A cab-over truck with a tipping bed. The tailgate opens by itself when the bed goes up.", "FLATBED": "A cab-over truck with a flat deck.",
-              "TRAILER": "A drawbar trailer with a tipping bed. Hook it on a tow pin.", "FLATTRAILER": "A low drawbar trailer with a flat deck.", "TRACTOR": "A farm tractor with a rear lift and a tow pin."}[kind]
+    s.text = TEXTS[kind]
     bpy.context.view_layer.update()
-    rig.stand(scene)
+    rig.stand(scene)                                         # nothing without wheels is moved
     from .build import draw_rams
     draw_rams(scene)
     bpy.context.view_layer.update()
+    from . import groups
+    groups.auto(scene)
     return f
 
 

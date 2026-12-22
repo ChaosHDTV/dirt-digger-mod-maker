@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The game's limits (modding kit 7, game 0.5.6) and the words for them. No Blender in here."""
+"""The game's limits (modding kit 9, game 0.5.8) and the words for them. No Blender in here."""
 import re
 import struct
 
-KIT, GAME = 7, "0.5.6"
+KIT, GAME = 9, "0.5.8"
 MAX_BODIES, MAX_WHEELS, MAX_TRIS, MAX_COLOURS, MAX_SHAPES = 24, 16, 300000, 16, 32
 MAX_EXTENT = 25.0
 MAX_ZIP = 150 * 1024 * 1024
@@ -14,7 +14,55 @@ BED = {"length": (0.5, 14.0), "width": (0.5, 3.2), "height": (0.1, 3.0)}
 MAX_POWER_KW = 2000
 BORE, ROD, CLOSED, STROKE = (0.01, 0.6), (0.005, 0.5), (0.05, 8.0), (0.01, 6.0)
 MAX_PUMP = 0.1
-PLACES = ("PIN_", "CYL_", "WHL_", "SEAT", "CAM_", "EXIT_", "LAMP_", "EDGE_", "COUPLER_", "TRACK_", "HITCH_", "JACK_", "BED_", "TOW_", "WINCH_", "TIE_")
+PLACES = ("PIN_", "CYL_", "WHL_", "SEAT", "CAM_", "EXIT_", "LAMP_", "EDGE_", "COUPLER_", "TRACK_", "HITCH_", "JACK_", "BED_", "TOW_", "WINCH_", "TIE_", "FIFTH_", "STN_", "SPRAY_", "AERO_", "THRUST_")
+
+# ---- the kinds of machine
+KINDS = ("wheeled", "tracked", "trailer", "attachment")
+
+
+def has_engine(kind):
+    """It drives itself: engine, fuel, sound, a driver's seat, camera and way out."""
+    return kind in ("wheeled", "tracked")
+
+
+has_seat = has_engine
+
+
+def rolls(kind):
+    """It stands on wheels (axles, springs, a dump bed)."""
+    return kind in ("wheeled", "trailer")
+
+
+def has_steering(kind):
+    return kind == "wheeled"
+
+
+def towed(kind):
+    return kind == "trailer"
+
+
+SHELVES = (("truck", "Truck"), ("pickup", "Pickup"), ("rigid", "Haul truck"), ("tractor", "Tractor"), ("semi", "Semi"), ("adt", "Articulated truck"), ("loader", "Loader"), ("trailer", "Trailer"),
+           ("excavator", "Excavator"), ("ctl", "Compact track loader"), ("attachment", "Attachment"))      # only ever add at the end: saved files keep the number
+SHELF_OF = {"wheeled": "truck", "tracked": "excavator", "trailer": "trailer", "attachment": "attachment"}
+# which game machine's controls a machine can use
+CONTROLS = ("pickup", "loader", "semi", "truck", "excavator", "miniexcavator", "crane", "ctl")
+EXCAVATOR_CONTROLS = ("excavator", "miniexcavator")
+
+# ---- actions and work stations
+ACTIONS = (("lights", "Lights", "Switches the lamps of one group"), ("sequence", "Sequence", "Runs levers one after another"), ("fuel", "Fuel tank", "Refuels other machines"),
+           ("water", "Water tank", "Fills from open water and sprays it"), ("service", "Service", "Opens the upkeep menu for a machine near it"))
+ACTION_FIELDS = {"lights": (), "sequence": (), "fuel": ("capacity_l", "pump_lpm", "reach_m"), "water": ("capacity_l", "fill_lps", "spray_lps", "spray_width_m", "reach_m"), "service": ("reach_m",)}
+ACTION_RANGE = {"fuel": {"capacity_l": (50, 40000), "pump_lpm": (5, 400), "reach_m": (1, 20)},
+                "water": {"capacity_l": (100, 40000), "fill_lps": (1, 100), "spray_lps": (.5, 50), "spray_width_m": (.5, 6), "reach_m": (1, 20)}, "service": {"reach_m": (2, 25)}}
+MAX_ACTIONS, MAX_STATIONS, MAX_STEPS, MAX_ROWS, ACTION_NAME = 12, 6, 8, 16, 24
+ACTION_RE = re.compile(r"^[a-z0-9_]{1,24}$")
+STEP_SECONDS, STATION_RADIUS = (1, 60), (.5, 4)
+
+# ---- tracks, attachments, semi trailers
+TRACK_WIDTH, TRACK_POWER, TRACK_PULL, TRACK_KMH = (.15, 1.2), (1e3, 2e6), (1e2, 2e6), 60
+BELLY = ((0, 25), (0, 25), (0, 5))
+TOOLS = ("bucket", "forks", "hook")
+PITCH, ROLL = (3, 25), (0, 8)
 
 RINGS, WINCH_KN, WINCH_M, WINCH_V = (4, 16), (1, 300), (2, 60), (.02, .6)
 JACK, ROCK, TURNS, MAX_RAMPS = .6, 20, (.25, 4), 4
@@ -224,3 +272,15 @@ PALETTE = [  # name, colour (linear), metallic, roughness
     ("Lens red", (.55, .010, .008)), ("Lens amber", (.85, .24, .008)), ("Lens white", (.88, .88, .82)), ("Seat", (.030, .032, .038)), ("Cab glass", (.045, .065, .075)), ("Mirror", (.80, .82, .85)),
 ]
 COLOUR = dict(PALETTE)
+
+
+def marks(kind):
+    """What a piece of the model can be on this kind of machine."""
+    return {"trailer": ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "NONE"), "tracked": ("FRAME", "FIXED", "MOVING", "CAB", "NONE"),
+            "attachment": ("FRAME", "FIXED", "NONE")}.get(kind, ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "STEERWHEEL", "NONE"))
+
+
+def pieces(kind):
+    """The ready pieces that make sense on this kind of machine."""
+    return {"trailer": ("FRAME", "WHEELS", "BED", "TUB", "DECK", "RAMPS", "BOX", "TUBE"), "tracked": ("FRAME", "DECK", "CAB", "BOX", "TUBE"),
+            "attachment": ("BOX", "TUBE")}.get(kind, ("FRAME", "WHEELS", "BED", "TUB", "DECK", "CAB", "RAMPS", "BOX", "TUBE"))

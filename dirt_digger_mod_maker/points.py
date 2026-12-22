@@ -12,8 +12,10 @@ from .model import GEOMETRY, Vehicle, owner
 from .shapes import Builder, attach, world_of
 
 LAMPS = (("head", "Headlights"), ("tail", "Tail lights"), ("reverse", "Reversing lights"), ("work", "Work lights"), ("beacon", "Beacons"))
-NAMES = {"SEAT": "Driver's seat", "CAM": "Driver's camera", "EXIT": "Exit point", "TOW": "Tow point", "HITCH": "Coupling", "JACK": "Support leg", "COM": "Middle of the weight", "LOAD": "Dump area", "WINCH": "Winch", "TIE": "Tie-down rings"}
-ONLY = {"wheeled": ("SEAT", "CAM", "EXIT", "TOW", "WINCH", "TIE", "COM"), "trailer": ("HITCH", "JACK", "TOW", "WINCH", "TIE", "COM")}
+NAMES = {"SEAT": "Driver's seat", "CAM": "Driver's camera", "EXIT": "Exit point", "TOW": "Tow point", "HITCH": "Coupling", "JACK": "Support leg", "COM": "Middle of the weight", "LOAD": "Dump area", "WINCH": "Winch", "TIE": "Tie-down rings",
+         "TRACK": "Track ends", "COUPLER": "Coupler", "EDGE": "Bucket edges", "FIFTH": "Fifth wheel"}
+ONLY = {"wheeled": ("SEAT", "CAM", "EXIT", "COUPLER", "EDGE", "FIFTH", "TOW", "WINCH", "TIE", "COM"), "trailer": ("HITCH", "JACK", "TOW", "WINCH", "TIE", "COM"),
+        "tracked": ("SEAT", "CAM", "EXIT", "TRACK", "COUPLER", "EDGE", "TOW", "WINCH", "TIE", "COM"), "attachment": ("COUPLER", "EDGE", "COM")}
 HELP = ("CAM", "EXIT", "COM")                                # the game draws nothing there, so their model is only a help in Blender
 BACK = ("tail", "reverse")
 
@@ -198,6 +200,18 @@ def ensure(scene, role, lamp=""):
         x = rig.box_of(cab)[0].x - .45 if cab else hi.x - 1.6 if scene.ddm.kind == "wheeled" else lo.x + (hi.x - lo.x) * .72
         rig.handle(scene, "WINCH", "WINCH_Drum", (x, 0, deck_at(v, v.frame, x)[1] + .21), v.frame)
         spread(scene)
+    elif role in ("TRACK", "COUPLER", "EDGE"):
+        from . import pages
+        if role == "TRACK":
+            pages.measure_tracks(scene)
+        elif role == "COUPLER":
+            pages.coupler(scene, "PLATE")
+        else:
+            pages.edges(scene)
+    elif role == "FIFTH":
+        xs = v.axles()
+        x = sum(xs[1:] or xs) / max(1, len(xs[1:] or xs)) if xs else rig.box_of(v.frame)[0].x + 1.2
+        rig.handle(scene, "FIFTH", "FIFTH_Plate", (x, 0, max(1.25, deck_at(v, v.frame, x)[1] + .12)), v.frame)
     else:
         check.fix(scene, role.lower())
     bpy.context.view_layer.update()

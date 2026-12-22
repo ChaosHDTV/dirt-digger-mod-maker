@@ -26,9 +26,33 @@ def tub_picked(scene):
     return bool(tubs(scene, False))
 
 
-def forget():
-    _kept.clear()
+def forget(posed=False):
+    """posed: the vehicle is shown moved, so the automatic blocks stay: they can't be worked out now."""
+    if posed:
+        for k in [k for k in _kept if k[2] >= 0]:
+            del _kept[k]
+    else:
+        _kept.clear()
     _made.clear()
+
+
+def drop(scene, name):
+    """The shape of one block changed."""
+    for k in [k for k in _kept if k[0] == scene and k[1] == name]:
+        del _kept[k]
+    _made.clear()
+
+
+def warm(scene):
+    """Works out the automatic blocks while the vehicle stands at rest, so they show when it is moved."""
+    from . import build
+    v = Vehicle(scene)
+    if v.s.mod != "VEHICLE":
+        return
+    for p in v.parts():
+        k = (scene.name, p.name, -1)
+        if k not in _kept and v.physics(p) and p.ddm.role in ("FRAME", "BED", "GATE", "MOVING") and (p.ddm.collision != "MANUAL" or not build.own_shapes(v, p)):
+            _kept[k] = build.shapes_for(v, p, p.matrix_world.inverted())
 
 
 def blocks(v, rest=False):
@@ -80,16 +104,18 @@ def draw(scene, size, fill=True, walls=True, load=False):
     face, line = gpu.shader.from_builtin("SMOOTH_COLOR"), gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
     gpu.state.blend_set("ALPHA")
     parts = []
+    focus = scene.ddm.solid_edit
     for p, o, M, S, own in (blocks(v) if walls else []) + [(None, o, o.matrix_world, CUBE, True) for o in tubs(scene, load)]:
         if p is not None and p not in parts:
             parts.append(p)
         c = COLOURS[parts.index(p) % len(COLOURS)] if p is not None else DUMP
         near = o.select_get()
+        faint = focus is not None and p is not None and p is not focus          # the other parts while one is edited
         R = M.to_3x3()
         with gpu.matrix.push_pop():
             gpu.matrix.multiply_matrix(M)
             for i, (P, T) in enumerate(S):
-                key = (id(S), i, near, c) + tuple(round(x, 2) for r in R for x in r)
+                key = (id(S), i, near, faint, c) + tuple(round(x, 2) for r in R for x in r)
                 if key not in _made:
                     if len(_made) > 600:
                         _made.clear()
@@ -103,7 +129,7 @@ def draw(scene, size, fill=True, walls=True, load=False):
                             n.negate()
                         k = .62 + .38 * max(-.6, (R @ n).normalized().dot(LIGHT)) if n.length > 1e-12 else .6
                         pos += [a.tolist(), b.tolist(), d.tolist()]
-                        col += [(c[0] * k, c[1] * k, c[2] * k, .42 if near else .20)] * 3
+                        col += [(c[0] * k, c[1] * k, c[2] * k, .05 if faint else .42 if near else .20)] * 3
                     E = edges(P, T)
                     _made[key] = batch_for_shader(face, "TRIS", {"pos": pos, "color": col}), batch_for_shader(line, "LINES", {"pos": E}) if E else None
                 A, B = _made[key]
@@ -113,8 +139,8 @@ def draw(scene, size, fill=True, walls=True, load=False):
                 if B:
                     line.bind()
                     line.uniform_float("viewportSize", size)
-                    line.uniform_float("lineWidth", 3.2 if near else 1.8)
-                    line.uniform_float("color", (1, 1, 1, 1) if near else c + (.95,))
+                    line.uniform_float("lineWidth", 3.2 if near else 1.0 if faint else 1.8)
+                    line.uniform_float("color", (1, 1, 1, 1) if near else c + (.25 if faint else .95,))
                     B.draw(line)
     gpu.state.blend_set("NONE")
 
@@ -122,7 +148,10 @@ def draw(scene, size, fill=True, walls=True, load=False):
 def names(v):
     """[([spot], text, colour, [part])], one per part."""
     n, at, how = {}, {}, {}
+    focus = v.s.solid_edit
     for p, o, M, S, own in blocks(v):
+        if focus is not None and p is not focus:
+            continue
         n[p] = n.get(p, 0) + len(S)
         how[p] = own
         for P, _ in S:

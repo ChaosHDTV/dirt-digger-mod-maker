@@ -13,7 +13,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import blendopen, build, check, importer, live, moving, rig, rules, solid, templates, view
+from . import blendopen, blockedit, build, check, engine, groups, importer, kit9, live, moving, rig, rules, solid, templates, view
 from .model import GEOMETRY, Vehicle, owner, wheel_centre
 from .moving import Posing
 from .shapes import attach, world_of
@@ -35,6 +35,8 @@ def refresh(scene):
         rig.measure_wheels(scene)
         if scene.ddm.auto_drive:
             rig.guess_engine(scene)
+        kit9.follow_tracks(scene)
+        engine.ensure(scene)
         build.draw_rams(scene)
         bpy.context.view_layer.update()
         check.run(scene)
@@ -104,6 +106,7 @@ class DDM_OT_template(Base, bpy.types.Operator):
     rear_axles: IntProperty(name="Rear axles", default=2, min=1, max=3)
     bed_length: FloatProperty(name="Bed length (m)", default=5.2, min=2.5, max=9, precision=1)
     bed_height: FloatProperty(name="Bed height (m)", default=1.0, min=.4, max=2, precision=2)
+    tool_for: EnumProperty(name="For", items=[("CTL", "Track loader (quick plate)", "Goes on the ready track loader"), ("EXCAVATOR", "Excavator (two pins)", "Goes on the ready excavator")], default="CTL")
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self, width=320, confirm_text="Build it")
@@ -114,12 +117,14 @@ class DDM_OT_template(Base, bpy.types.Operator):
         c.prop(self, "kind")
         c.prop(self, "paint")
         c.prop(self, "second")
-        if self.kind != "TRACTOR":
+        if self.kind == "BUCKET":
+            c.prop(self, "tool_for")
+        elif self.kind in ("TIPPER", "FLATBED", "TRAILER", "FLATTRAILER", "FLATSEMI", "TIPSEMI"):
             if self.kind in ("TIPPER", "FLATBED"):
                 c.prop(self, "front_axles")
-            c.prop(self, "rear_axles", text="Axles" if "TRAILER" in self.kind else "Rear axles")
+            c.prop(self, "rear_axles", text="Rear axles" if self.kind in ("TIPPER", "FLATBED") else "Axles")
             c.prop(self, "bed_length")
-            if self.kind in ("TIPPER", "TRAILER"):
+            if self.kind in ("TIPPER", "TRAILER", "TIPSEMI"):
                 c.prop(self, "bed_height")
         c.label(text="It comes in a new scene, yours stays as it is.", icon="INFO")
 
@@ -130,13 +135,13 @@ class DDM_OT_template(Base, bpy.types.Operator):
             context.window.scene = sc
         live.quiet(True)
         try:
-            templates.make(sc, self.kind, self.paint, self.second, self.front_axles, self.rear_axles, self.bed_length, self.bed_height)
+            templates.make(sc, self.kind, self.paint, self.second, self.front_axles, self.rear_axles, self.bed_length, self.bed_height, self.tool_for)
         finally:
             live.quiet(False)
         refresh(sc)
         look_at(context)
         view.tidy(context)
-        self.report({"INFO"}, "Done. It is ready to drive: press Playtest")
+        self.report({"INFO"}, "Done. It is ready to drive: press Playtest" if sc.ddm.kind in ("wheeled", "trailer") else "Done. Try its hinges and cylinders, then export it")
         return {"FINISHED"}
 
 
@@ -144,20 +149,21 @@ class DDM_OT_own(Base, bpy.types.Operator):
     """Use the model that is in this scene now"""
     bl_idname = "ddm.own"
     bl_label = "Use my own model"
-    kind: EnumProperty(name="This is a", items=[("wheeled", "Truck or tractor", "Has an engine and a driver"), ("trailer", "Trailer", "Is pulled by another vehicle")])
+    kind: EnumProperty(name="This is a", items=[("wheeled", "Truck or tractor", "Has wheels, an engine and a driver"), ("trailer", "Trailer", "Is pulled by another vehicle"),
+                                                ("tracked", "Tracked machine", "Excavator, track loader: tracks, an engine and a driver"), ("attachment", "Attachment", "A bucket or other tool that goes on a machine")])
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self, width=320, confirm_text="Start")
 
     def draw(self, context):
         c = self.layout.column()
-        c.prop(self, "kind", expand=True)
+        c.prop(self, "kind")
         c.label(text="Front along the red X axis, sizes in metres.", icon="INFO")
 
     def execute(self, context):
         s = context.scene.ddm
         s.active, s.kind, s.auto_drive = True, self.kind, True
-        s.shelf = "truck" if self.kind == "wheeled" else "trailer"
+        s.shelf = rules.SHELF_OF[self.kind]
         if not s.source and s.name == "My Truck" and self.kind == "trailer":
             s.name = "My Trailer"
         refresh(context.scene)
@@ -212,6 +218,10 @@ class DDM_OT_open(Base, bpy.types.Operator):
         for t in say:
             self.report({"WARNING"}, t)
         sc.ddm.last_file = ""
+        from . import picview
+        shown = picview.after_open(sc) if picview.has_pictures(sc) else ""
+        if shown:
+            self.report({"INFO"} if "Showing" in shown else {"WARNING"}, shown)
         self.report({"INFO"}, "Opened %s. Share changed mods only if they are yours or you may" % sc.ddm.name)
         return {"FINISHED"}
 
@@ -288,6 +298,9 @@ class DDM_OT_mark(Vehicled, bpy.types.Operator):
             self.report({"WARNING"}, "Select an object first")
             return {"CANCELLED"}
         v = Vehicle(sc)
+        if self.role not in rules.marks(sc.ddm.kind):
+            self.report({"WARNING"}, "%s has no such part" % {"tracked": "A tracked machine", "attachment": "A tool", "trailer": "A trailer"}.get(sc.ddm.kind, "This machine"))
+            return {"CANCELLED"}
         if self.role not in ("FRAME", "WHEEL") and v.frame is None:
             self.report({"WARNING"}, "Mark the frame first")
             return {"CANCELLED"}
@@ -361,15 +374,27 @@ def _ups(o):
 
 
 class DDM_OT_mirror(Vehicled, bpy.types.Operator):
-    """Puts a copy of the selected wheels or handles on the other side of the vehicle"""
+    """Puts a copy of the selected wheels, handles or collision blocks on the other side of the vehicle. What sits on a ramp or gate goes to its partner on the other side"""
     bl_idname = "ddm.mirror"
     bl_label = "Copy to the other side"
 
     def execute(self, context):
-        out = []
-        for o in [o for o in context.selected_objects if o.ddm.role in ("WHEEL", "LAMP", "RAM_A", "RAM_B", "SHAPE")]:
+        out, lost, said = [], [], []
+        chosen = [o for o in context.selected_objects if o.ddm.role in ("WHEEL", "LAMP", "RAM_A", "RAM_B", "SHAPE")]
+        if any(o.ddm.role != "SHAPE" for o in chosen) or not chosen:
+            moving.rest(context.scene)                       # blocks alone can be copied while things are shown moved
+        context.view_layer.update()
+        for o in [o for o in chosen if o.ddm.role == "SHAPE"]:
+            q, c = blockedit.copy_over(context.scene, o)
+            if c is None:
+                lost.append(o)
+            else:
+                out.append(c)
+                if q:
+                    said.append(q)
+        for o in [o for o in chosen if o.ddm.role != "SHAPE"]:
             M = world_of(o)
-            if abs((M @ Vector(o.ddm.center)).y if o.ddm.role == "WHEEL" else M.translation.y) < .02 and o.ddm.role != "SHAPE":
+            if abs((M @ Vector(o.ddm.center)).y if o.ddm.role == "WHEEL" else M.translation.y) < .02:
                 continue
             fam = [o] if o.ddm.role != "WHEEL" else [o] + [c for c in o.children_recursive if c.ddm.role == "NONE"]
             if o.ddm.role == "RAM_A":
@@ -380,28 +405,37 @@ class DDM_OT_mirror(Vehicled, bpy.types.Operator):
             for q in fam:
                 c = q.copy()
                 context.scene.collection.objects.link(c)
+                c.ddm.gid = 0
                 W = world_of(q)
-                if o.ddm.role == "SHAPE":
-                    c.data = q.data.copy()
-                    W = Matrix.Diagonal((1, -1, 1, 1)) @ W
-                elif o.ddm.role == "WHEEL":
+                if o.ddm.role == "WHEEL":
                     W = Matrix.Rotation(math.pi, 4, "Z") @ W
                     ctr = world_of(o) @ Vector(o.ddm.center)
                     W = Matrix.Translation(Vector((ctr.x, -ctr.y, ctr.z)) - Matrix.Rotation(math.pi, 4, "Z") @ ctr) @ W
                 else:
                     W = W.copy()
                     W.translation.y *= -1
-                attach(c, new.get(q.parent, q.parent), W)
+                up = new.get(q.parent, q.parent)
+                if o.ddm.role in ("RAM_A", "LAMP") and up is not None and owner(up) is not None and abs(groups.middle_of(owner(up))) > .1:
+                    up = groups.partner(context.scene, owner(up)) or up             # on a ramp: onto the other ramp
+                attach(c, up, W)
                 new[q] = c
             if o.ddm.role == "RAM_A":
                 a, b = new[o], new[o.ddm.partner]
                 a.ddm.partner, b.ddm.partner = b, a
             out += list(new.values())
+        if lost:
+            self.report({"WARNING"}, "No matching part on the other side of \"%s\". Make it first (Hydraulics: Make the other side)" % owner(lost[0].parent).name)
         if not out:
-            self.report({"WARNING"}, "Select a wheel, lamp, cylinder end or collision shape that isn't in the middle")
+            if not lost:
+                self.report({"WARNING"}, "Select a wheel, lamp, cylinder end or collision shape that isn't in the middle")
             return {"CANCELLED"}
-        refresh(context.scene)
+        if context.scene.ddm.posing:
+            blockedit.after(context.scene)
+        else:
+            refresh(context.scene)
         only(context, out)
+        for t in dict.fromkeys(said):
+            self.report({"INFO"}, t)
         return {"FINISHED"}
 
 
@@ -748,63 +782,6 @@ class DDM_OT_swap_paint(Vehicled, bpy.types.Operator):
         return {"FINISHED"}
 
 
-# ---------------------------------------------------------------- 7 collision
-class DDM_OT_solid(Vehicled, bpy.types.Operator):
-    """Wraps each selected object in its own invisible collision block"""
-    bl_idname = "ddm.solid"
-    bl_label = "Collision block round the selection"
-
-    def execute(self, context):
-        sc, out = context.scene, []
-        bpy.context.view_layer.update()
-        for o in [o for o in context.selected_objects if o.type in GEOMETRY and o.ddm.role not in ("SHAPE", "WHEEL", "RAMMESH")]:
-            p = owner(o)
-            while p is not None and not Vehicle(sc).physics(p):
-                p = owner(p.parent) if p.parent else None
-            if p is None:
-                continue
-            P = rig.points_of([o])
-            if len(P):
-                out.append(rig.add_shape(sc, p, P))
-        if not out:
-            self.report({"WARNING"}, "Select an object that belongs to the vehicle")
-            return {"CANCELLED"}
-        refresh(sc)
-        only(context, out)
-        return {"FINISHED"}
-
-
-class DDM_OT_solid_auto(Vehicled, bpy.types.Operator):
-    """Turns the automatic blocks of this part into objects you can change"""
-    bl_idname = "ddm.solid_auto"
-    bl_label = "Edit the automatic blocks"
-
-    def execute(self, context):
-        sc = context.scene
-        v, p = Vehicle(sc), part_of(context)
-        if p is None or not v.physics(p):
-            p = v.frame
-        if p is None:
-            return {"CANCELLED"}
-        sets = build.auto_blocks(v, p)
-        for x in build.own_shapes(v, p):
-            bpy.data.objects.remove(x, do_unlink=True)
-        out = [rig.add_shape(sc, p, S) for S in sets]
-        refresh(sc)
-        only(context, out)
-        self.report({"INFO"}, "%d blocks. Move, scale or delete them like any object" % len(out))
-        return {"FINISHED"}
-
-
-class DDM_OT_solid_show(Vehicled, bpy.types.Operator):
-    """Shows or hides all collision shapes"""
-    bl_idname = "ddm.solid_show"
-    bl_label = "Show or hide the collision"
-
-    def execute(self, context):
-        return bpy.ops.ddm.see(what="SOLID")
-
-
 # ---------------------------------------------------------------- 9 check and export
 class DDM_OT_check(Vehicled, bpy.types.Operator):
     """Looks for everything the game would refuse or handle badly"""
@@ -979,6 +956,15 @@ def documents():
         except (OSError, AttributeError):
             pass
     return os.path.join(os.path.expanduser("~"), "Documents")
+
+
+def templates_line(p):
+    """One plain line: is a template folder found."""
+    from . import texfolder
+    f = texfolder.resolve()
+    if p is not None and p.templates and not os.path.isdir(bpy.path.abspath(p.templates)):
+        return "That folder is not there. %s" % ("Found instead: %s" % f if f else "No template folder: plain built-in materials are used")
+    return "Template folder found: %s" % f if f else "No template folder: plain built-in materials are used"
 
 
 def mods_folder(context):
@@ -1274,7 +1260,7 @@ class DDM_OT_jack_leg(Vehicled, bpy.types.Operator):
         j = v.one("JACK")
         o = context.active_object
         if v.frame is None or j is None:
-            self.report({"WARNING"}, "Place the support leg first (step 5)")
+            self.report({"WARNING"}, "Place the support leg first (step 6)")
             return {"CANCELLED"}
         if o is None or o.type not in GEOMETRY or o.ddm.role not in ("NONE", "JACKLEG") or not o.select_get():
             self.report({"WARNING"}, "Select the leg's model first: the inner tube and foot")
@@ -1304,6 +1290,7 @@ class DDM_Preferences(bpy.types.AddonPreferences):
     wide: FloatProperty(name="Menu width", description="Or pull the edge of the menu", default=300, min=220, max=900, soft_max=700, step=1000, precision=0, update=lambda s, c: view.redraw())
     folded: BoolProperty(default=False)
     kit: StringProperty(name="Modding kit", description="The unpacked official kit, for a second check with its own checker (optional)", subtype="DIR_PATH")
+    templates: StringProperty(name="Personal template folder", description="Folder with your own texture templates (optional). Leave it empty to use Documents / Dirt Digger Mod Maker / Templates when that exists", subtype="DIR_PATH")
 
     def draw(self, context):
         c = self.layout.column()
@@ -1312,10 +1299,67 @@ class DDM_Preferences(bpy.types.AddonPreferences):
         if not self.mods:
             c.label(text="Found: %s" % (mods_folder(context) or "no Mods folder yet. Start the game once or choose it here"))
         c.prop(self, "kit")
+        c.prop(self, "templates")
+        c.label(text=templates_line(self))
         c.prop(self, "menu")
         c.prop(self, "side")
         c.prop(self, "bar")
         c.prop(self, "big")
+
+
+class DDM_OT_gear_add(Vehicled, bpy.types.Operator):
+    """Adds one more gear at the end, a little higher than the last one"""
+    bl_idname = "ddm.gear_add"
+    bl_label = "Add a gear"
+
+    def execute(self, context):
+        s = context.scene.ddm
+        if len(s.gears) >= engine.MAX_GEARS:
+            self.report({"WARNING"}, "The gearbox has %d gears at most" % engine.MAX_GEARS)
+            return {"CANCELLED"}
+        last = s.gears[-1].ratio if len(s.gears) else 1.0
+        s.gears.add().ratio = round(max(.05, last * .78), 2)
+        s.engine_ver = 1
+        live.mark()
+        return {"FINISHED"}
+
+
+class DDM_OT_gear_remove(Vehicled, bpy.types.Operator):
+    """Takes the last gear away"""
+    bl_idname = "ddm.gear_remove"
+    bl_label = "Take the last gear away"
+
+    def execute(self, context):
+        s = context.scene.ddm
+        if len(s.gears) <= engine.MIN_GEARS:
+            self.report({"WARNING"}, "A gearbox needs %d gears at least" % engine.MIN_GEARS)
+            return {"CANCELLED"}
+        s.gears.remove(len(s.gears) - 1)
+        live.mark()
+        return {"FINISHED"}
+
+
+class DDM_OT_engine_reset(Vehicled, bpy.types.Operator):
+    """Puts the numbers of the chosen engine preset (or of the opened mod) back"""
+    bl_idname = "ddm.engine_reset"
+    bl_label = "Use the preset's numbers"
+    what: EnumProperty(items=[("GEARS", "Gears", "Gears, reverse and low range"), ("ALL", "All", "Gears, engine speeds, converter and drag")], default="GEARS", options={"HIDDEN"})
+
+    def execute(self, context):
+        s = context.scene.ddm
+        d = rules.DRIVES.get(s.drive)
+        if d:
+            (engine.fill if self.what == "ALL" else engine.fill_gears)(s, d)
+        elif s.drive == "OWN" and self.what == "ALL":
+            try:
+                M = json.loads(s.source or "{}").get("machine") or {}
+            except ValueError:
+                M = {}
+            engine.from_sheet(s, M)
+        else:
+            return {"CANCELLED"}
+        live.mark()
+        return {"FINISHED"}
 
 
 classes = [c for c in list(globals().values()) if isinstance(c, type) and (c.__name__.startswith("DDM_OT_") or c.__name__ == "DDM_Preferences")]
@@ -1343,7 +1387,7 @@ def at_rest(fn):
 
 classes.append(DDM_OT_rest)
 for _c in classes:
-    if issubclass(_c, Base) and not _c.__name__.startswith(("DDM_OT_goto", "DDM_OT_crew", "DDM_OT_colour", "DDM_OT_rest")):
+    if issubclass(_c, Base) and not _c.__name__.startswith(("DDM_OT_goto", "DDM_OT_crew", "DDM_OT_colour", "DDM_OT_rest", "DDM_OT_mirror")):
         if "invoke" in _c.__dict__ and not hasattr(_c.invoke, "at_rest"):
             _c.invoke = (lambda g: lambda self, context, event: g(self, context, event))(at_rest(_c.invoke))
         if "execute" in _c.__dict__ and not hasattr(_c.execute, "at_rest"):

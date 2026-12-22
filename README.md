@@ -1,6 +1,6 @@
 # Dirt Digger Mod Maker
 
-Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender. No code, no text files.
+Make trucks, trailers, excavators, loaders, buckets, paints and building blocks for **Dirt Digger** in Blender. No code, no text files.
 
 > **Unofficial fan tool.** Not made or supported by the makers of Dirt Digger. This is a beta: keep a copy of your work and always try your mod in the game.
 
@@ -9,6 +9,8 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 ## What it does
 
 - **Start with a ready vehicle**, build one from single pieces, use your own model, open a finished mod zip, or **open a mod's .blend** made the modding kit's way.
+- **All four kinds of machine:** wheeled, tracked, trailer and attachment, with ready excavator, track loader, bucket, semi tractor and semi trailers.
+- **Keys and functions:** see the keys every lever really gets in the game, change them by pressing keys, add lights, sequences, tanks and work stations.
 - **Hydraulics:** hinges, cylinders that model and size themselves, tailgates, cranes, loading ramps. What can't work turns red and says why.
 - **Wheels and axles:** found and measured by themselves, with steering, drive, springs and tilting axles you can try on the model.
 - **Equipment:** seat, camera, exit point, dump area, tow points, lights, winch, tie-down rings, with the places where the player presses **Use** drawn at their real sizes.
@@ -28,7 +30,7 @@ Make trucks, trailers, paints and building blocks for **Dirt Digger** in Blender
 
 You need Blender 5.1 or newer.
 
-1. Download `dirt_digger_mod_maker-1.14.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
+1. Download `dirt_digger_mod_maker-1.15.0.zip` from the **Releases** page. Don't unpack it. The green Code button gives you the source, not the add-on.
 2. In Blender: Edit > Preferences > Get Extensions, the small arrow at the top right, **Install from Disk**.
 3. In the 3D view press `N`, click the tab **Dirt Digger** and start a vehicle.
 
@@ -36,7 +38,7 @@ You need Blender 5.1 or newer.
 
 ## Good to know
 
-- Made for game version 0.5.6 and modding kit 7. A game update can change what is allowed.
+- Made for game version 0.5.8 and modding kit 9. A game update can change what is allowed.
 - The playtest is an approximation. The game has its own physics.
 - Vehicles that bend in the middle can't be made longer or shorter.
 - A model that is one single skin, like a scan, has no pieces to click.

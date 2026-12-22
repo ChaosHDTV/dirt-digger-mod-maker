@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import glb, moving, rules
+from . import engine, glb, kit9, moving, rules
 from .model import AX, Vehicle, apply, column, extra, middle, safe, v_owner, wheel_centre
 
 SWAP = Matrix(((0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (0, 0, 0, 1)))           # x forward, y left, z up  ->  the file's axes
@@ -76,9 +76,10 @@ class Shape:
     """Triangles of one part in its own space: pos (n,3), nor (n,3), tri (m,3), mat (m,) index into colours."""
     def __init__(self):
         self.pos, self.nor, self.tri, self.mat, self.colours = [], [], [], [], []
+        self.uvs = []                                        # one (n,2) per add(), or None: only filled when the pictures wrap by the model's UV map
         self.n = 0
 
-    def add(self, pos, nor, tri, mat, colours):
+    def add(self, pos, nor, tri, mat, colours, uv=None):
         remap = []
         for c in colours:
             key = tuple(c[:4])
@@ -87,12 +88,16 @@ class Shape:
             remap.append(self.colours.index(key))
         self.pos.append(pos)
         self.nor.append(nor)
+        self.uvs.append(uv)
         self.tri.append(tri + self.n)
         self.mat.append(np.array(remap, "i4")[np.clip(mat, 0, len(remap) - 1)])
         self.n += len(pos)
 
     def done(self):
+        self.uv = None
         if self.pos:
+            if any(u is not None for u in self.uvs):
+                self.uv = np.concatenate([u if u is not None else np.zeros((len(p), 2), "f4") for u, p in zip(self.uvs, self.pos)])
             self.pos, self.nor, self.tri, self.mat = (np.concatenate(x) for x in (self.pos, self.nor, self.tri, self.mat))
         else:
             self.pos, self.nor, self.tri, self.mat = np.zeros((0, 3), "f4"), np.zeros((0, 3), "f4"), np.zeros((0, 3), "i8"), np.zeros(0, "i4")
@@ -112,6 +117,9 @@ class Shape:
             self.mat[self.mat > j] -= 1
             del self.colours[j]
         return self
+
+
+WANT_UV = False                                            # set by compile_scene: the machine's pictures wrap by the UV map
 
 
 def read_object(o, dg, to_local, shape):
@@ -134,6 +142,11 @@ def read_object(o, dg, to_local, shape):
     tl, tm = np.empty(nt * 3, "i4"), np.empty(nt, "i4")
     m.loop_triangles.foreach_get("loops", tl)
     m.loop_triangles.foreach_get("material_index", tm)
+    uv = None
+    if WANT_UV and len(m.uv_layers):
+        uv = np.empty(nl * 2, "f4")
+        m.uv_layers[0].uv.foreach_get("vector", uv)
+        uv = uv.reshape(-1, 2)
     cols = [colour(s.material) for s in o.material_slots] or [colour(None)]
     e.to_mesh_clear()
     M = to_local @ o.matrix_world
@@ -145,10 +158,10 @@ def read_object(o, dg, to_local, shape):
     if M.to_3x3().determinant() < 0:
         tri = tri[:, ::-1]
     # corners that share place and normal become one point
-    key = np.concatenate([np.round(no * 200).astype("i4"), vi[:, None]], 1)
+    key = np.concatenate([np.round(no * 200).astype("i4"), vi[:, None]] + ([np.round(uv * 4096).astype("i4")] if uv is not None else []), 1)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.reshape(-1)
-    shape.add(co[vi[first]], no[first], inv[tri].astype("i8"), tm, cols)
+    shape.add(co[vi[first]], no[first], inv[tri].astype("i8"), tm, cols, uv[first] * np.array([1, -1], "f4") + np.array([0, 1], "f4") if uv is not None else None)      # glTF has v running down
 
 
 def part_matrix(v, o):
@@ -403,7 +416,8 @@ def tex_put(scene, path, data):
     if t is None:
         t = bpy.data.texts.new("DDM picture " + path[-45:])
         t.use_fake_user = True
-    t.from_string(base64.b64encode(data).decode("ascii"))
+    b = base64.b64encode(data).decode("ascii")
+    t.from_string("\n".join(b[i:i + 256] for i in range(0, len(b), 256)))              # short lines: Blender's text block takes minutes on one line of megabytes (it grows with the square of the length)
     w, h = rules.image_size(data) or (0, 0)
     reg[path] = [t.name, len(data), w, h]
     scene.ddm.tex_files = json.dumps(reg)
@@ -597,14 +611,19 @@ def rnd(x, k=3):
 
 
 def compile_scene(scene, meshes=True, squeeze=True):
+    global WANT_UV
     moving.rest(scene)
+    from . import blockedit
+    blockedit.follow(scene)                                  # what was moved since the last look goes to the other side first
     v = Vehicle(scene)
     s = v.s
     if v.frame is None:
         raise ValueError("There is no frame yet")
+    WANT_UV = bool(meshes and tex_block(scene) and tex_block(scene).get("mapping", "uv") == "uv")
     p = Pack()
     p.v, p.scene = v, scene
     src = json.loads(s.source) if s.source else {}
+    kit9.follow_tracks(scene)
     names = p.names
     for o in v.parts():
         names[o] = v.tag(o)
@@ -646,9 +665,21 @@ def compile_scene(scene, meshes=True, squeeze=True):
     root = names[v.frame]
 
     sheet = {"sheet": 1, "id": s.mod_id, "name": s.name.strip(), "kind": s.kind, "shelf": s.shelf, "price": s.price, "mesh": "meshes/%s.glb" % s.mod_id}
-    if s.kind == "wheeled":
-        sheet.update(fuel_tank_l=round(s.fuel_tank), controls=src.get("controls", "pickup"))
-    sheet["machine"] = machine(v, src)
+    if s.shelf == "OWN":                                     # a shelf this add-on doesn't know, or none at all
+        sheet.pop("shelf")
+        if "shelf" in src:
+            sheet["shelf"] = src["shelf"]
+    if rules.has_engine(s.kind):
+        sheet["fuel_tank_l"] = round(s.fuel_tank)
+        sheet["controls"] = s.controls.strip() or src.get("controls") or ("excavator" if s.kind == "tracked" else "pickup")
+    if s.kind == "tracked":
+        top, mt, eng = kit9.write_tracks(v, src)
+        sheet["tracks"] = top
+        sheet["machine"] = tracked_machine(v, src, mt, eng)
+    elif s.kind == "attachment":
+        sheet["machine"] = src["machine"] if isinstance(src.get("machine"), dict) else {}
+    else:
+        sheet["machine"] = machine(v, src)
     sheet["bodies"] = bodies
 
     # hinges
@@ -662,14 +693,27 @@ def compile_scene(scene, meshes=True, squeeze=True):
         place(h, n, names[v_owner(v, h) or v.frame])
         x = extra(h)
         x.pop("roll_deg", None)
+        was = (src.get("pins") or {}).get(n) or {}
+        if h.ddm.motor:
+            m = dict(x.get("motor") or was.get("motor") or {}, lever=h.ddm.motor_lever.strip())
+            for k, prop in kit9.MOTOR:
+                if getattr(h.ddm, prop):
+                    m[k] = kit9.kept(getattr(h.ddm, prop), m.get(k))
+            x["motor"] = m
         if h.ddm.roll_deg > 1e-4 or "roll_deg" in ((src.get("pins") or {}).get(n) or {}):
             x["roll_deg"] = rnd(h.ddm.roll_deg, 1)
         if o.ddm.ramp:
             x["motor"] = dict(x.get("motor") or {}, **ramp_motor(v, o, h, x.get("motor") or {}))
-        elif (x.get("motor") or {}).get("lever") == "ramps":
+        elif not h.ddm.motor and (x.get("motor") or {}).get("lever") == "ramps":
             del x["motor"]
-        pins[n] = dict({"parent": p.parent[names[o]], "child": names[o], "axis": h.ddm.axis, "limits_deg": [rnd(h.ddm.lo, 2), rnd(h.ddm.hi, 2)], "start_deg": rnd(h.ddm.start, 2)}, **x)
-    sheet["pins"] = pins
+        e = {"parent": p.parent[names[o]], "child": names[o], "axis": h.ddm.axis}
+        if not h.ddm.all_round:
+            e.update(limits_deg=[rnd(h.ddm.lo, 2), rnd(h.ddm.hi, 2)], start_deg=rnd(h.ddm.start, 2))
+        elif h.ddm.start or "start_deg" in was:
+            e["start_deg"] = rnd(h.ddm.start, 2)
+        pins[n] = dict(e, **x)
+    if pins or s.kind != "attachment":
+        sheet["pins"] = pins
     ramps = [n for o, n in pin_name.items() if o.ddm.ramp]
     if ramps:
         sheet["ramps"] = {"pins": sorted(ramps), "lever": pins[ramps[0]]["motor"]["lever"]}
@@ -695,7 +739,8 @@ def compile_scene(scene, meshes=True, squeeze=True):
             c["barrel"] = names[tube]
         if rod in names and b.ddm.mount != "FIXED":
             c["rod_mesh"] = names[rod]
-        c.update(bore=rnd(r.bore, 4), rod=rnd(r.rod, 4), closed=rnd(r.closed, 4), stroke=rnd(r.stroke, 4), lever=x.pop("lever", None) or a.ddm.lever)
+        own = x.pop("lever", None)
+        c.update(bore=rnd(r.bore, 4), rod=rnd(r.rod, 4), closed=rnd(r.closed, 4), stroke=rnd(r.stroke, 4), lever=a.ddm.lever_own.strip() or own or a.ddm.lever)
         if r.reverse:
             c["reverse"] = True
         if r.pair:
@@ -708,13 +753,16 @@ def compile_scene(scene, meshes=True, squeeze=True):
             most += r.flow
         c.update(x)
         cyl[base] = c
-    sheet["cylinders"] = cyl
+    if cyl or s.kind != "attachment":
+        sheet["cylinders"] = cyl
     motors = [q["motor"] for q in pins.values() if q.get("motor")]
     most += sum(q.get("flow_m3s", 0) for q in motors)
     if cyl or motors:
         sheet["system_pressure"] = round(s.pressure * 1e5)
         keep = src.get("pump_flow") and not any(a.ddm.auto_size for a in v.role("RAM_A"))
         sheet["pump_flow"] = src["pump_flow"] if keep else round(min(rules.MAX_PUMP, max(.0045, most * 4)), 5)
+    else:                                                    # nothing hydraulic, but the opened mod said something: keep it
+        sheet.update({k: src[k] for k in ("system_pressure", "pump_flow") if k in src})
 
     # wheels
     wl = []
@@ -725,6 +773,12 @@ def compile_scene(scene, meshes=True, squeeze=True):
         part = v.parent_part(w) or v.frame
         place(w, n, names[part], Matrix.Translation(wheel_centre(w)))
         e = {"node": n, "axle": "front" if v.is_front(w) else "rear"}
+        if w.ddm.duals:
+            x["duals"] = x.get("duals") or True
+        elif x.get("duals"):
+            del x["duals"]
+        if w.ddm.axle_name.strip():
+            x["axle"] = w.ddm.axle_name.strip()
         if s.kind == "wheeled":
             e["steer"] = w.ddm.steer
             if w.ddm.drive != "NO":
@@ -737,18 +791,19 @@ def compile_scene(scene, meshes=True, squeeze=True):
             e["frame"] = names[part]
         e.update(x)
         wl.append(e)
-    sheet["wheels"] = wl
+    if wl or s.kind != "attachment":
+        sheet["wheels"] = wl
 
     # places
     def spot(o, prefix):
         n = place_name(v, o, prefix)
         place(o, n, names.get(v_owner(v, o), root))
         return n
-    if s.kind == "wheeled":
+    if rules.has_seat(s.kind):
         se = {k: spot(v.one(role), pre) for role, k, pre in (("SEAT", "node", "SEAT"), ("CAM", "camera", "CAM_"), ("EXIT", "exit", "EXIT_")) if v.one(role)}
         if se:
             sheet["seat"] = se
-    elif v.one("HITCH"):
+    elif s.kind == "trailer" and v.one("HITCH"):
         h = v.one("HITCH")
         sheet["hitch"] = {"node": spot(h, "HITCH_"), "type": h.ddm.hitch}
         j = v.one("JACK")
@@ -767,7 +822,7 @@ def compile_scene(scene, meshes=True, squeeze=True):
         sheet["winch"] = {"node": spot(w, "WINCH_"), "pull_kn": rnd(w.ddm.winch_kn, 1), "rope_m": rnd(w.ddm.winch_rope, 1), "speed_mps": rnd(w.ddm.winch_speed, 2)}
     if v.role("TIE"):
         sheet["tiedowns"] = {"rings": [spot(o, "TIE_") for o in v.role("TIE")]}
-    lamps = [{"node": spot(o, "LAMP_"), "kind": o.ddm.lamp} for o in v.role("LAMP")]
+    lamps = [dict({"node": spot(o, "LAMP_"), "kind": o.ddm.lamp}, **({"group": o.ddm.group.strip()} if o.ddm.group.strip() else {})) for o in v.role("LAMP")]
     if lamps:
         sheet["lamps"] = lamps
     for o in v.role("OTHER"):
@@ -775,8 +830,10 @@ def compile_scene(scene, meshes=True, squeeze=True):
     if v.one("TOW"):
         sheet["tow"] = {"node": spot(v.one("TOW"), "TOW_"), "type": v.one("TOW").ddm.tow}
 
+    kit9.write(sheet, src, v, spot)
+
     # bed
-    b = v.load_box()
+    b = v.load_box() if rules.rolls(s.kind) else None
     if b and b[4] is not None:
         box = v.one("LOAD")
         n = place_name(v, box, "BED_")
@@ -808,12 +865,13 @@ def compile_scene(scene, meshes=True, squeeze=True):
         sheet["deck"] = s.deck == "YES"
     if len(s.levers):
         sheet["levers"] = {d.name.strip(): lever_sheet(d) for d in s.levers if d.name.strip()}
-    if s.kind == "wheeled":
+    if rules.has_engine(s.kind):
         d = rules.DRIVES.get(s.drive)
         sheet["sound"] = src.get("sound") or {"engine": "pickup", "pitch": d["pitch"] if d else 1.0}
     for k, x in src.items():                                 # whatever an opened mod had that this panel doesn't know
         if k not in sheet and k not in ("pins", "cylinders", "lamps", "tow", "bed", "hitch", "seat", "system_pressure", "pump_flow", "fuel_tank_l", "controls", "sound",
-                                           "steering_wheel", "ramps", "winch", "tiedowns") and not (k == "deck" and isinstance(x, bool)) and not (k == "levers" and isinstance(x, dict) and all(isinstance(e, dict) for e in x.values())):
+                                           "steering_wheel", "ramps", "winch", "tiedowns",
+                                           "actions", "stations", "coupler", "tracks", "tool", "fits", "fifth_wheel", "shelf") and not (k == "deck" and isinstance(x, bool)) and not (k == "levers" and isinstance(x, dict) and all(isinstance(e, dict) for e in x.values())):
             sheet[k] = x
     p.sheet = sheet
 
@@ -822,6 +880,7 @@ def compile_scene(scene, meshes=True, squeeze=True):
     if s.author.strip():
         man["author"] = s.author.strip()
     man.update(description=s.text.strip(), types=["machine"], needs=old.get("needs", []))
+    kit9.manifest(man, s, old)
     for k in ("conflicts", "game_min", "game_max", "dependencies"):
         if k in old:
             man[k] = old[k]
@@ -842,14 +901,38 @@ def ramp_motor(v, o, h, old):
     return {"lever": old.get("lever", "ramps"), "deg_per_s": rnd(o.ddm.ramp_speed, 1), "torque_nm": rnd(nm, 0), "flow_m3s": flow}
 
 
+def mass_of(v, old):
+    """What the parts weigh together; an opened mod's own number while no part's weight was changed."""
+    s = v.s
+    if s.mass_given and abs(v.mass() - s.mass_sum) < .5 and "mass" in old:
+        return old["mass"]
+    return rnd(v.mass(), 1)
+
+
+def tracked_machine(v, src, tracks, eng):
+    """The "machine" numbers of a tracked machine: the opened mod's own, with the weight, the tracks and the engine."""
+    old = src.get("machine", {})
+    m = dict(old)
+    if not old or "mass" in old or abs(v.mass() - v.s.mass_sum) >= .5:      # a mod without one gets it only when a weight was changed
+        m["mass"] = mass_of(v, old)
+    if v.one("COM") or "com" in old or not old:
+        com = v.com()
+        m["com"] = [rnd(com.x), rnd(com.y), rnd(com.z)]
+    if tracks:
+        m["tracks"] = tracks
+    if eng:
+        m["engine"] = eng
+    return m
+
+
 def machine(v, src):
-    """The "machine" numbers of the spec sheet."""
+    """The "machine" numbers of a wheeled machine or a trailer."""
     s, ws = v.s, v.wheels()
     old = src.get("machine", {})
     f, r = v.front_back()
     sf, sr, bf, br = v.ride()
     com = v.com()
-    m = {"mass": rnd(v.mass(), 1)}
+    m = {"mass": mass_of(v, old)}
     if v.one("COM") or "com" in old or not old:
         m["com"] = [rnd(com.x), rnd(com.y), rnd(com.z)]
     rad = max([w.ddm.radius for w in ws] or [.5])
@@ -859,21 +942,25 @@ def machine(v, src):
         m.update(wheel_radius=rnd(fw[0].ddm.radius), tyre_width=rnd(fw[0].ddm.width), wheelbase=rnd(max(.1, f - r)), track=rnd(2 * sum(abs(wheel_centre(w).y) for w in fw) / len(fw)),
                  front_share=.5 if s.kind == "trailer" else rnd(min(.9, max(.1, (c.x - r) / max(.1, f - r))), 2))
     m["brake_nm"] = {"front": rnd(bf, 0), "rear": rnd(br, 0)}
-    m["park_brake_nm"] = rnd(max(bf, br), 0)
+    m["park_brake_nm"] = engine.park_value(s, bf, br)
     m["suspension"] = {"static_front": rnd(sf), "static_rear": rnd(sr), "damping": rnd(s.damping, 2), "travel": rnd(s.travel), "tyre_deflection": rnd(rad * .038), "wheel_inertia": rnd(max(1.5, 22 * (rad / .53) ** 2.7), 1)}
-    d = rules.DRIVES.get(s.drive)
     if s.kind == "trailer":
         m["drag_area"] = 4
     else:
-        if d:
-            k = s.torque / d["nm"]
-            final = d["rpm"] * .75 * math.pi / 30 * rad / (s.top_speed / 3.6) / d["gears"][-1]      # top gear reaches the top speed at three quarters of the engine's speed
-            m.update(engine={"power_w": rnd(s.power_kw * 1000, 0), "peak_torque_nm": rnd(s.torque, 0), "peak_rpm": list(d["peak"]), "max_rpm": d["rpm"], "idle_rpm": d["idle"], "friction_nm": rnd(d["friction"] * k, 0), "inertia": rnd(d["inertia"] * max(.5, k), 2)},
-                     gears=list(d["gears"]), reverse=d["reverse"], final_drive=rnd(min(60, max(1, final)), 2), low_range=d["low"],
-                     converter=dict(zip(("stall_rpm", "stall_ratio", "coupling_sr", "lockup_kmh"), d["conv"])), drag_area=d["drag"])
+        E = engine.sheet(s, rad)
+        if E and s.drive != "OWN":
+            m.update(E)
+        elif E:                                              # an opened mod: the fields win, but only for the numbers the mod's own sheet has
+            for k, x in E.items():
+                if k in old and k != "engine":
+                    m[k] = x
+            if isinstance(old.get("engine"), dict):
+                m["engine"] = dict(old["engine"], **{k: x for k, x in E["engine"].items() if k in old["engine"]})
         m.update(road_speed_limit_kmh=rnd(s.top_speed, 0), max_steer_deg=rnd(s.max_steer, 1), steer_ratio=rnd(s.steer_ratio, 1))
+        if "reverse" in m and isinstance(old.get("reverse"), (int, float)) and old["reverse"] < 0:
+            m["reverse"] = -abs(m["reverse"])
     if not s.auto_ride:                                      # an opened mod keeps its own numbers where the panel has no field for them
-        for k in ("park_brake_nm", "front_share", "drag_area", "wheelbase", "track", "wheel_radius", "tyre_width"):
+        for k in ("front_share", "wheelbase", "track", "wheel_radius", "tyre_width"):
             if k in old:
                 m[k] = old[k]
         for k in ("tyre_deflection", "wheel_inertia"):
@@ -907,14 +994,14 @@ def glb_bytes(p):
             for i, (name, rgb, met, ro) in enumerate(sh.colours):
                 tri = sh.tri[sh.mat == i]
                 use, inv = np.unique(tri, return_inverse=True)
-                prims.append((w.material(name, rgb, met, ro), sh.pos[use] @ SWAP3.T, sh.nor[use] @ SWAP3.T, inv.reshape(-1, 3)))
+                prims.append((w.material(name, rgb, met, ro), sh.pos[use] @ SWAP3.T, sh.nor[use] @ SWAP3.T, inv.reshape(-1, 3), sh.uv[use] if getattr(sh, "uv", None) is not None else (np.zeros((len(use), 2), "f4") if WANT_UV else None)))
             shared[id(sh)] = w.mesh(n, prims) if any(len(x[3]) for x in prims) else None
         t, q = local(p.matrix[n], par)
         node[n] = w.node(n, node.get(par), t, q, shared[id(sh)])
     for n, blocks in p.blocks.items():
         for k, (P, T) in enumerate(blocks[:rules.MAX_SHAPES]):
             name = "UCX_%s_%02d" % (n, k + 1)
-            w.node(name, node[n], mesh=w.mesh(name, [(None, P @ SWAP3.T, None, T)]))
+            w.node(name, node[n], mesh=w.mesh(name, [(None, P @ SWAP3.T, None, T, np.zeros((len(P), 2), "f4") if WANT_UV else None)]))
     for n, (part, M) in p.places.items():
         t, q = local(M, part)
         w.node(n, node.get(part), t, q)

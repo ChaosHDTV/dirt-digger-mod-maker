@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
-from . import build, glb, rig, rules
+from . import build, engine, glb, groups, kit9, rig, rules
 from .model import Vehicle
 from .shapes import attach
 
@@ -91,7 +91,10 @@ def mesh_of(r, i, name, plain=False, turn=None):
     P, N, T, K, cols = [], [], [], [], []
     turn = build.SWAP3 if turn is None else turn
     n = 0
-    for cname, rgb, met, ro, pos, nor, tri in r.mesh(i):
+    U, has = [], False
+    for cname, rgb, met, ro, pos, nor, tri, tc in r.mesh(i, uv=True):
+        U.append(tc if tc is not None else np.zeros((len(pos), 2), "f4"))
+        has = has or tc is not None
         P.append(pos @ turn)
         N.append((nor if nor is not None else np.zeros_like(pos)) @ turn)
         T.append(tri + n)
@@ -125,6 +128,11 @@ def mesh_of(r, i, name, plain=False, turn=None):
     me.update(calc_edges=True)
     if not plain and np.abs(N).max() > 0:
         me.normals_split_custom_set(N[T].reshape(-1, 3).tolist())
+    if not plain and has and len(me.loops) == t * 3:      # the file's own UV map (glTF's v runs down, Blender's up)
+        UV = np.concatenate(U)
+        L = me.uv_layers.new(name="UVMap")
+        L.data.foreach_set("uv", (UV[T] * np.array([1, -1], "f4") + np.array([0, 1], "f4")).astype("f4").reshape(-1))
+        me.uv_layers.active = L
     return me
 
 
@@ -194,8 +202,8 @@ def open_mod(scene, path, which=0):
     """Builds the vehicle of a mod zip into an empty scene. Returns things worth telling: [text]."""
     man, sheets, models, png, rest, tex = read_zip(path)
     q = sheets[min(which, len(sheets) - 1)]
-    if q.get("kind") not in ("wheeled", "trailer"):
-        raise ModError("This mod is a \"%s\". The add-on can open trucks, tractors and trailers" % str(q.get("kind"))[:30])
+    if q.get("kind") not in rules.KINDS:
+        raise ModError("This mod is a \"%s\". The add-on can open wheeled and tracked machines, trailers and attachments" % str(q.get("kind"))[:30])
     if q.get("mesh") not in models:
         raise ModError("The vehicle's model is missing in this mod")
     try:
@@ -351,6 +359,8 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
         lever = c.get("lever", "tip")
         if lever in rules.LEVERS:
             d.lever = lever
+        elif isinstance(lever, str) and len(lever) <= 24:
+            d.lever_own = lever
         else:
             x["lever"] = lever
         if c.get("spool_flow"):
@@ -454,8 +464,6 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
     v = man.get("version", 1)
     s.version = v if isinstance(v, int) and v > 0 else 1
     s.price = int(q.get("price") or 0)
-    if q.get("shelf") in {i.identifier for i in s.bl_rna.properties["shelf"].enum_items}:
-        s.shelf = q["shelf"]
     s.source, s.manifest = json.dumps(q), json.dumps(man)
     for k, b in (tex or {}).items():
         build.tex_put(scene, k, b)
@@ -474,21 +482,31 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
     s.auto_ride = False
     s.static_front, s.static_rear = su.get("static_front", .06), su.get("static_rear", .04)
     s.damping, s.travel = su.get("damping", .38), su.get("travel", .13)
+    s.auto_brake = False
     if isinstance(br, dict):
         s.brake_front, s.brake_rear = br.get("front", 10000), br.get("rear", 10000)
     else:
         s.brake_front = s.brake_rear = br or 10000
+    s.park_auto = not isinstance(M.get("park_brake_nm"), (int, float))
+    if not s.park_auto:
+        s.park_brake = M["park_brake_nm"]
+    if s.kind == "wheeled":
+        engine.from_sheet(s, M)                              # the fields of the Engine and brakes step show the mod's own numbers
     s.pressure = (q.get("system_pressure") or 32e6) / 1e5
     bpy.context.view_layer.update()
     s.payload = round(bed["length"] * bed["width"] * bed["height"] * 1900, -2) if bed else round(sum(b.get("mass_kg", 0) for b in bodies.values()) * .6, -2)
     if png:
         s.old_picture, s.keep_picture = base64.b64encode(png).decode(), True
+    kit9.take(scene, q, man)
+    s.mass_given, s.mass_sum = M["mass"] if isinstance(M.get("mass"), (int, float)) else 0, Vehicle(scene).mass()      # the mod's own weight stays until a part's weight changes
     # an axle the game calls front or rear against our own reading keeps its name
     vv = Vehicle(scene)
     for w in wheels:
         o = obj.get(w.get("mesh"))
-        if o is not None and w.get("axle") and (w["axle"] == "front") != vv.is_front(o):
+        if o is not None and w.get("axle") in ("front", "rear") and (w["axle"] == "front") != vv.is_front(o):
             x = json.loads(o.ddm.extra or "{}")
             x["axle"] = w["axle"]
             o.ddm.extra = json.dumps(x)
+    bpy.context.view_layer.update()
+    groups.auto(scene)                                       # left and right pairs belong together; nothing changes by it
     return say

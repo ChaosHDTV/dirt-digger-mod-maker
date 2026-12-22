@@ -814,6 +814,8 @@ def put(scene, path, sel=None):
     live.quiet(True)
     try:
         _share(obs)
+        for o in obs:
+            o.ddm.gid = 0
         v = Vehicle(scene)
         if kind == "Wheel":
             roots = _dress(scene, v, obs, sel)

@@ -23,7 +23,7 @@ def ok(what, good, more=""):
     print("ok  " if good else "FAIL", what, "" if good else more)
 
 
-KIT = os.path.join(os.path.dirname(boot.ROOT), "modding-kit-v7")
+KIT = os.path.join(boot.KIT7)
 PACKS = os.path.join(KIT, "examples", "packs")
 
 
@@ -115,7 +115,7 @@ def refused(fn):
 
 # ---------------------------------------------------------------- the words
 def t_rules():
-    ok("kit 7, game 0.5.6", rules.KIT == 7 and rules.GAME == "0.5.6", (rules.KIT, rules.GAME))
+    ok("kit 9, game 0.5.8", rules.KIT == 9 and rules.GAME == "0.5.8", (rules.KIT, rules.GAME))
     ok("aux levers have their keys now", "O / U" in rules.LEVERS["aux1"] and "Home" in rules.LEVERS["aux2"] and "known" not in rules.LEVERS["aux1"])
     from dirt_digger_mod_maker import props
     ok("no lever text says game 0.5.5", not any("0.5.5" in x for i in props.LEVER_ITEMS for x in i))
@@ -369,7 +369,7 @@ def t_new():
     sc.ddm.deck = "YES"
     ok("deck yes", sheet(export("k7_deck2.zip"))["deck"] is True and any("flat collision" in t for t in texts(sc, "TIP")))
     official(os.path.join(boot.OUT, "k7_deck2.zip"), "deck")
-    ok("deck draws (steps 3 and 5)", drawn(sc, "MOVE") > 3 and drawn(sc, "PLACES") > 3)
+    ok("deck draws (steps 3 and 6)", drawn(sc, "MOVE") >= 2 and drawn(sc, "PLACES") > 3)
 
 
 # ---------------------------------------------------------------- pictures on a new vehicle

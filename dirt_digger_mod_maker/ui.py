@@ -3,7 +3,8 @@
 import bpy
 from bpy.utils import previews
 
-from . import axles, blocks, build, cut, land, lighter, livery, make, moving, ops, points, rules, shelf, stretch, track, view
+from . import axles, baking, blockedit, blocks, build, cut, engine, keys, land, lighter, livery, make, moving, ops, pages, points, rules, shelf, stretch, track, view
+from . import groups as grp
 from .model import Vehicle, owner, up, wheel_centre
 from .props import ROLES
 
@@ -42,12 +43,12 @@ def next_step(scene):
     if s.mod != "VEHICLE":
         return "%s before it can go into the game:" % ("One thing is missing" if len(stop) == 1 else "%d things are missing" % len(stop)) if stop else "Ready for the game. Export it, or put it into your game."
     if v.frame is None:
-        return "Click the main body of your model and press \"Frame\" in step 2."
-    if len(v.wheels()) < 2:
-        return "Select the wheels (hold Shift) and press \"Wheel\" in step 2."
+        return "Click the main body of your model and press \"Frame\" in %s." % view.at(scene, "PARTS")
+    if rules.rolls(s.kind) and len(v.wheels()) < 2:
+        return "Select the wheels (hold Shift) and press \"Wheel\" in %s." % view.at(scene, "PARTS")
     if stop:
         return "%s before it can go into the game:" % ("One thing is missing" if len(stop) == 1 else "%d things are missing" % len(stop))
-    return "Ready for the game. Take it for a drive, then export it."
+    return "Ready for the game. Take it for a drive, then export it." if rules.rolls(s.kind) else "Ready for the game. Try its moving parts, then export it."
 
 
 class Side:
@@ -65,10 +66,18 @@ class Step(Side):
         return s.active and not s.playtest and s.step == cls.step
 
 
-TITLES = {"START": "1  Start", "PARTS": "2  What is what", "MOVE": "3  Hydraulics and moving parts", "WHEELS": "4  Wheels, springs, engine", "PLACES": "5  Equipment",
-          "COLOURS": "6  Colours", "SOLID": "7  Collision", "PLAY": "8  Playtest", "OUT": "Check and export", "PAINTS": "2  Paints", "STICKERS": "3  Stickers", "PIECES": "2  Your pieces", "HULLS": "3  Collision"}
+TITLES = {"START": "Start", "PARTS": "What is what", "MOVE": "Hydraulics and moving parts", "WHEELS": "Wheels, springs, weight", "ENGINE": "Engine and brakes", "PLACES": "Equipment", "KEYS": "Keys and functions",
+          "COLOURS": "Colours", "SOLID": "Collision", "PLAY": "Playtest", "OUT": "Check and export", "PAINTS": "Paints", "STICKERS": "Stickers", "PIECES": "Your pieces", "HULLS": "Collision"}
 
-ICONS = {"START": "HOME", "PARTS": "OBJECT_DATA", "MOVE": "CON_ROTLIKE", "WHEELS": "MESH_TORUS", "PLACES": "EMPTY_AXIS", "COLOURS": "BRUSH_DATA", "SOLID": "MESH_ICOSPHERE", "PLAY": "PLAY", "OUT": "PACKAGE", "PAINTS": "BRUSH_DATA", "STICKERS": "IMAGE_DATA", "PIECES": "MESH_CUBE", "HULLS": "MESH_ICOSPHERE"}
+
+def title(scene):
+    """The heading of the step that is open, with its number."""
+    s = scene.ddm
+    name = {"tracked": "Tracks", "attachment": "Tool"}.get(s.kind, TITLES["WHEELS"]) if s.step == "WHEELS" and s.mod == "VEHICLE" else TITLES[s.step]
+    return name if s.step == "OUT" else "%d  %s" % (view.number(scene, s.step), name)
+
+
+ICONS = {"START": "HOME", "PARTS": "OBJECT_DATA", "MOVE": "CON_ROTLIKE", "WHEELS": "MESH_TORUS", "ENGINE": "AUTO", "PLACES": "EMPTY_AXIS", "KEYS": "EVENT_K", "COLOURS": "BRUSH_DATA", "SOLID": "MESH_ICOSPHERE", "PLAY": "PLAY", "OUT": "PACKAGE", "PAINTS": "BRUSH_DATA", "STICKERS": "IMAGE_DATA", "PIECES": "MESH_CUBE", "HULLS": "MESH_ICOSPHERE"}
 
 
 class DDM_PT_steps(Side, bpy.types.Panel):
@@ -100,7 +109,7 @@ class DDM_PT_steps(Side, bpy.types.Panel):
         if c:
             build_tools(c, context)
         l.separator(type="LINE")
-        l.label(text=TITLES[s.step], icon=ICONS[s.step])
+        l.label(text=title(context.scene), icon=ICONS[s.step])
 
 
 def what_you_see(l, context):
@@ -165,6 +174,10 @@ def point_op(l, role, lamp, how, text, **k):
     q.role, q.lamp, q.how = role, lamp, how
 
 
+NOTES = {"TRACK": "The four ends of the tracks: the middle of each end wheel.", "COUPLER": "Where an attachment meets the machine.", "EDGE": "The two ends of the bucket's cutting edge.",
+         "FIFTH": "The fifth wheel: the middle of its jaws, on the top of its plate."}
+
+
 def place_box(l, context, h):
     """The settings of one place."""
     d, role = h.ddm, h.ddm.role
@@ -176,8 +189,22 @@ def place_box(l, context, h):
         r = c.row(align=True)
         r.prop(context.scene.ddm, "rings")
         point_op(r, role, lamp, "ROWS", "Place in rows")
-    for k in {"WINCH": ("winch_kn", "winch_rope", "winch_speed"), "JACK": ("jack_travel", "jack_stow"), "TOW": ("tow",), "HITCH": ("hitch",), "LAMP": ("lamp",)}.get(role, ()):
+    for k in {"WINCH": ("winch_kn", "winch_rope", "winch_speed"), "JACK": ("jack_travel", "jack_stow"), "TOW": ("tow",), "HITCH": ("hitch",), "LAMP": ("lamp",), "FIFTH": ("fifth_pitch", "fifth_roll")}.get(role, ()):
         c.prop(d, k)
+    if role == "LAMP":
+        c.prop(d, "group")
+        wrap(c, "A group name takes the lamps off F7: a Lights function switches them instead.", context, "INFO", 8)
+    if role == "HITCH" and d.hitch == "kingpin":
+        wrap(c, "A semi trailer: the pin sits under the coupler plate, a little higher than a tractor's fifth wheel. Add a support leg (landing legs).", context, "INFO", 8)
+    if role in NOTES:
+        wrap(c, NOTES[role], context, "INFO", 8)
+        if role == "TRACK":
+            c.operator("ddm.tracks_measure", text="Measure from the model", icon="MODIFIER")
+        elif role == "COUPLER":
+            pages.coupler_box(c, context, Vehicle(context.scene))
+        elif role == "EDGE":
+            c.operator("ddm.edges", text="Place them again")
+        return
     if role == "JACK":
         jack_leg_box(c, context)
     c = l.column(align=True)
@@ -216,33 +243,10 @@ def keys_table(l, context):
     wrap(l, "Two levers can't share a key: the first by name keeps it, the next go on spare keys with no stick (Insert / Delete, then the number pad).", context, "NONE", 8)
 
 
-def lever_box(l, context):
-    """A lever's own keys, pad and one-press mode."""
-    s = context.scene.ddm
-    wrap(l, "Give a lever keys of its own, or make it run to the end on one press (a light mast, outriggers). What you leave empty keeps the table's. Use the name the cylinders use: aux1, aux2, outriggers, mast ...", context, "NONE", 8)
-    for i, d in enumerate(s.levers):
-        q = l.box()
-        r = q.row(align=True)
-        r.prop(d, "name", text="")
-        r.operator("ddm.lever_remove", text="", icon="X").index = i
-        r = q.row(align=True)
-        r.prop(d, "plus", text="+")
-        r.prop(d, "minus", text="-")
-        q.prop(d, "pad")
-        if d.pad == "PAIR":
-            r = q.row(align=True)
-            r.prop(d, "pad_a", text="+")
-            r.prop(d, "pad_b", text="-")
-        elif d.pad in rules.LEVER_STICKS:
-            q.prop(d, "invert")
-        q.prop(d, "mode")
-        q.prop(d, "label")
-    r = l.row(align=True)
-    r.operator("ddm.lever_add", text="+ Lever", icon="ADD")
-    wrap(l, "Key names: a letter, Insert, Delete, Home, End, Up, Down, Left, Right, Comma, Period, NumPadEight ... Not W A S D Q E T G B X Z N C V M, Space, Page Up / Down, F keys, Esc or Tab. Up to 16 levers, and no key on two of them.", context, "INFO", 8)
-    t = fold(l, "ddm_key_table", "The game's own keys", True)
-    if t:
-        keys_table(t, context)
+def keys_link(l, context):
+    """To the page where the keys are set."""
+    if "KEYS" in dict(view.steps(context.scene)):
+        l.operator("ddm.step", text="Keys and functions (%s)" % view.at(context.scene, "KEYS"), icon="EVENT_K").to = "KEYS"
 
 
 def tex_row(l, b, layer, kind, text, index=-1):
@@ -264,6 +268,8 @@ def pictures_box(l, context):
     sc = context.scene
     s = sc.ddm
     b, have = build.tex_block(sc), build.tex_list(sc)
+    from . import picview
+    picview.box(l, context)
     wrap(l, "Pictures instead of flat colours. The game lays up to four layers over each other: the machine, its liveries (paints the player can swap), wear and dirt. Opened mods keep their pictures.", context, "NONE", 8)
     wrap(l, "Limits: PNG or JPEG, each side 4 to 4096 and a power of two (256, 512, 1024, 2048, 4096), 48 MB a picture, 120 megapixels in all, 16 paints, 6 liveries, names a-z 0-9 _ -. A picture that breaks a rule is left out in the game, and the paint there stays flat.", context, "INFO", 8)
     if not isinstance(b.get("base"), dict):
@@ -342,9 +348,11 @@ def places(l, context, E, add=True):
 def groups(s):
     """[(key, title, [(role, lamp)])] of everything that can be put on this kind of vehicle."""
     have = points.ONLY[s.kind]
-    lamps = [("LAMP", k) for k, _ in points.LAMPS if s.kind == "wheeled" or k in points.BACK]
-    return [("seat", "Driver" if s.kind == "wheeled" else "Coupling", [(r, "") for r in ("SEAT", "CAM", "EXIT", "HITCH", "JACK") if r in have]),
-            ("load", "Load, winch and towing", [("LOAD", "")] + [(r, "") for r in ("TIE", "WINCH", "TOW") if r in have]), ("lamp", "Lights, always a pair", lamps)]
+    lamps = [("LAMP", k) for k, _ in points.LAMPS if s.kind != "trailer" or k in points.BACK]
+    out = [("seat", "Driver" if rules.has_seat(s.kind) else "Coupling", [(r, "") for r in ("SEAT", "CAM", "EXIT", "HITCH", "JACK") if r in have]),
+           ("work", "Coupler, tool and tracks" if s.kind != "wheeled" else "Coupler, edges and fifth wheel", [(r, "") for r in ("TRACK", "COUPLER", "EDGE", "FIFTH") if r in have]),
+           ("load", "Load, winch and towing", ([("LOAD", "")] if rules.rolls(s.kind) else []) + [(r, "") for r in ("TIE", "WINCH", "TOW") if r in have]), ("lamp", "Lights, always a pair", lamps)]
+    return [g for g in out if g[2]]
 
 
 def ramp_ui(l, p):
@@ -393,8 +401,8 @@ def build_tools(l, context):
     if c:
         g = c.grid_flow(columns=2, even_columns=True, align=True)
         g.scale_y = 1.15
-        for k in ("FRAME", "WHEELS", "BED", "TUB", "DECK", "CAB", "RAMPS", "BOX", "TUBE"):
-            if k == "FRAME" and v.frame or k == "CAB" and s.kind == "trailer" or k != "FRAME" and not v.frame:
+        for k in rules.pieces(s.kind):
+            if k == "FRAME" and v.frame or k != "FRAME" and not v.frame and s.kind != "attachment":
                 continue
             g.operator("ddm.add", text=make.KINDS[k], icon="ADD").kind = k
     if v.frame:
@@ -402,7 +410,7 @@ def build_tools(l, context):
         if c:
             E = [e for _, _, q in groups(s) for e in q]
             if all(points.have(sc, *e) for e in E):
-                c.label(text="Everything is there, see step 5")
+                c.label(text="Everything is there, see %s" % view.at(context.scene, "PLACES"))
             places(c, context, E, False)
     c = fold(l, "ddm_b_shelf", "My parts shelf")
     if c:
@@ -411,10 +419,11 @@ def build_tools(l, context):
     if c:
         q = c.column()
         q.scale_y = 1.25
-        q.operator("ddm.rig_wheel", icon="MESH_TORUS")
+        if rules.rolls(s.kind):
+            q.operator("ddm.rig_wheel", icon="MESH_TORUS")
         c.label(text="The selected piece is the ...")
         g = c.grid_flow(columns=2, even_columns=True, align=True)
-        for r in ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "STEERWHEEL", "NONE"):
+        for r in rules.marks(s.kind):
             g.operator("ddm.mark", text=ROLE[r], depress=bool(o and o.select_get() and is_a(o, r))).role = r
         q = c.column(align=True)
         q.operator("ddm.belongs", icon="LINKED")
@@ -449,7 +458,8 @@ def slider(l, v, p):
     a = moving.angles(v).get(p, 0)
     c = l.column(align=True)
     c.scale_y = 1.2
-    c.prop(p.ddm, "pose", text="Move %s:  %.0f°" % (p.name, abs(a)), slider=True)
+    g, members = grp.of(v.scene, p) if not p.ddm.own_values else (None, [])
+    c.prop(p.ddm, "pose", text="Move %s:  %.0f°" % ("%s (%d)" % (g.name, len(members)) if g else p.name, abs(a)), slider=True)
     if abs(near) > .5 and far * near < 0:
         c.prop(p.ddm, "pose_back", text="The other way", slider=True)
 
@@ -484,10 +494,20 @@ def hinge_box(l, v, cur):
     if not b:
         return
     b.operator("ddm.goto", text="Select it, then move it with G", icon="RESTRICT_SELECT_OFF").target = h.name
+    b.prop(h.ddm, "all_round", text="Turns all the way round")
     r = b.row(align=True)
+    r.enabled = not h.ddm.all_round
     r.prop(h.ddm, "lo", text="From °")
     r.prop(h.ddm, "hi", text="To °")
     b.prop(h.ddm, "axis")
+    b.prop(h.ddm, "motor", text="Turns by a motor (no cylinder)")
+    if h.ddm.motor:
+        q = b.box().column(align=True)
+        q.prop(h.ddm, "motor_lever", text="Lever")
+        q.prop(h.ddm, "motor_speed", text="Speed (° a second)")
+        q.prop(h.ddm, "motor_nm", text="Strength (Nm)")
+        q.prop(h.ddm, "motor_flow", text="Oil flow (m³/s)")
+        wrap(q, "A slewing turret turns on a motor: lever \"swing\", all the way round. 0: the game's usual value.", bpy.context, "INFO", 8)
     if h is v.bends():
         b.prop(h.ddm, "roll_deg")
         wrap(b, "Only for the hinge that bends an articulated machine: the frames roll against each other over a ridge or a rut, so each keeps its wheels on the ground. 0: they stay level to each other.", bpy.context, "INFO", 8)
@@ -532,6 +552,11 @@ def ram_box(l, v, r, o, context):
         c = q.column(align=True)
         c.alert = bool(a.ddm.why)
         wrap(c, ("Would physically not work: " if a.ddm.why else "Stopped here, further on ") + (a.ddm.why or a.ddm.held), context, "ERROR", 4)
+    gr, _ = grp.of(context.scene, a)
+    if gr is not None and o in (a, a.ddm.partner):
+        r = q.row(align=True)
+        r.label(text="Group: %s" % gr.name, icon="STRIP_COLOR_%02d" % int(gr.colour))
+        r.prop(a.ddm, "own_values", text="Own", toggle=True)
     if o in (a, a.ddm.partner):
         d = a.ddm
         w = q.row(align=True)
@@ -540,7 +565,10 @@ def ram_box(l, v, r, o, context):
         q = fold(l, "ddm_ram_keys", "Keys and strength")
     if q and o in (a, a.ddm.partner):
         q.prop(d, "lever")
-        wrap(q, "Keys: %s." % rules.LEVERS[d.lever], context, "NONE", 8)
+        q.prop(d, "lever_own")
+        name = keys.ram_lever(a)
+        e = keys.for_scene(context.scene, v)[1].get(name)
+        wrap(q, "Keys: %s." % ("the steering's" if name == "steer" else keys.text(e) if e else "none"), context, "NONE", 8)
         q.prop(d, "seconds", text="Seconds all the way")
         q.prop(d, "flip")
         q.prop(d, "auto_size")
@@ -608,6 +636,7 @@ def wheel_box_ui(l, v, w):
         r.prop(w.ddm, "drive", text="")
     c.prop(w.ddm, "rock", text="Axle tilts over bumps °")
     c.prop(w.ddm, "auto_tyre")
+    c.prop(w.ddm, "duals", text="Twin tyres (the mesh shows both)")
     r = c.row(align=True)
     r.enabled = not w.ddm.auto_tyre
     r.prop(w.ddm, "radius")
@@ -752,11 +781,15 @@ def item(l, context):
         return ram_box(l, v, r, o, context)
     if k == "HINGE" and o.ddm.target:
         p, k = o.ddm.target, o.ddm.target.ddm.role
-    elif k in ("LOAD", "TOW", "HITCH", "LAMP", "JACK", "SEAT", "CAM", "EXIT", "WINCH", "TIE"):
+    elif k in ("LOAD", "TOW", "HITCH", "LAMP", "JACK", "SEAT", "CAM", "EXIT", "WINCH", "TIE", "TRACK", "COUPLER", "EDGE", "FIFTH"):
         l.label(text=place_name(k, o.ddm.lamp if k == "LAMP" else ""), icon="EMPTY_AXIS")
         if k != "LOAD":
             l.label(text="Move it with G.")
         return place_box(l, context, o)
+    elif k in ("STATION", "SPRAY"):
+        l.label(text="Work station" if k == "STATION" else "Spray bar", icon="EMPTY_AXIS")
+        wrap(l, "Move it with G. Its settings are on the Keys and functions page.", context, "INFO")
+        return keys_link(l, context)
     elif k == "COM":
         l.label(text=ROLE[k], icon="EMPTY_AXIS")
         return wrap(l, "Move it with G.", context)
@@ -774,7 +807,7 @@ def item(l, context):
         return
     if k == "JACKLEG":
         l.label(text="A moving support leg", icon="CON_LOCLIKE")
-        wrap(l, "It slides down and up with the support leg. Its zero point has to be at the support leg place (step 5).", context, "INFO", 8)
+        wrap(l, "It slides down and up with the support leg. Its zero point has to be at the support leg place (%s)." % view.at(context.scene, "PLACES"), context, "INFO", 8)
         jack_leg_box(l, context)
         return
     if k == "STEERWHEEL":
@@ -782,7 +815,7 @@ def item(l, context):
         c.prop(sc.ddm, "wheel_turns")
         c.prop(p.ddm, "away")
         c.prop(sc.ddm, "pose_steer", text="Steer", slider=True)
-        wrap(l, "The green line is the column it turns on. If it is wrong after you changed the model, press Steering wheel again in step 2.", context, "INFO")
+        wrap(l, "The green line is the column it turns on. If it is wrong after you changed the model, press Steering wheel again in %s." % view.at(context.scene, "PARTS"), context, "INFO")
         return
     if v.bed() is not v.frame and v.bed() in up(o):
         bed_box(l, v)
@@ -888,7 +921,7 @@ class DDM_PT_start(Side, bpy.types.Panel):
         elif started:
             r = b.row(align=True)
             r.scale_y = 1.5
-            if s.mod == "VEHICLE":
+            if s.mod == "VEHICLE" and rules.rolls(s.kind):
                 r.operator("ddm.playtest", icon="PLAY")
             r.operator("ddm.export", text="Export", icon="PACKAGE")
         if s.mod != "VEHICLE":
@@ -922,6 +955,10 @@ class DDM_PT_text(Side, bpy.types.Panel):
         r.prop(s, "version")
         if s.mod == "VEHICLE":
             c.prop(s, "shelf", text="Catalog drawing")
+            if s.kind == "attachment":
+                c.prop(s, "tool_kind")
+                c.prop(s, "fits")
+                c.prop(s, "fits_version")
         c.prop(s, "auto_id", text="Make the file id from the name")
         r = c.row()
         r.enabled = not s.auto_id
@@ -970,10 +1007,13 @@ class DDM_PT_parts(Step, bpy.types.Panel):
         l.label(text="What is it?")
         g = l.grid_flow(columns=2, even_columns=True, align=True)
         for r, ic in (("FRAME", "MOD_BUILD"), ("WHEEL", "MESH_TORUS"), ("BED", "MESH_CUBE"), ("FIXED", "CUBE"), ("GATE", "SNAP_FACE"), ("MOVING", "CON_ROTLIKE"), ("CAB", "AUTO"), ("STEERWHEEL", "MESH_CIRCLE"), ("NONE", "DOT")):
+            if r not in rules.marks(context.scene.ddm.kind):
+                continue
             g.operator("ddm.mark", text=ROLE[r], icon=ic, depress=bool(o and sel and is_a(o, r))).role = r
         c = l.column(align=True)
         c.operator("ddm.belongs", icon="LINKED")
         c.operator("ddm.mirror", icon="MOD_MIRROR")
+        c.operator("ddm.adopt_pieces", icon="AUTOMERGE_ON")
         v = Vehicle(context.scene)
         if o and sel and v.bed() is not v.frame and v.bed() in up(o):
             bed_box(l, v)
@@ -1001,14 +1041,16 @@ class DDM_PT_move(Step, bpy.types.Panel):
         ps = [p for p in v.role("BED", "GATE", "MOVING")]
         bed_box(l, v)
         if not ps:
-            wrap(l, "Nothing turns yet. Mark a tipping bed, a tailgate or a moving part in step 2 and its hinge appears by itself.", context)
-            c = fold(l, "ddm_levers", "Keys of my own", True)
-            if c:
-                lever_box(c, context)
-            return
-        n = 0
+            wrap(l, "Nothing turns yet. Mark a tipping bed, a tailgate or a moving part in %s and its hinge appears by itself." % view.at(sc, "PARTS"), context)
+            return keys_link(l, context)
+        n, done = 0, set()
         for p in ps:                                         # the bottom of the view has room for six
             if v.hinge(p):
+                gr, _ = grp.of(sc, p)
+                if gr and not p.ddm.own_values:              # one slider for the whole group
+                    if gr.gid in done:
+                        continue
+                    done.add(gr.gid)
                 n += 1
                 if n > 6 or not view.bar_on():
                     slider(l, v, p)
@@ -1020,8 +1062,20 @@ class DDM_PT_move(Step, bpy.types.Panel):
             cur = next((p for p in ps for r in rams_of(v, p) if o in (r.a, r.b)), cur)
         l.label(text="Which part?" if cur not in ps else "Part:")
         c = l.column(align=True)
+        rows = {o: q for q in grp.listed(sc, "part") for o in q[1]}
         for p in ps:
+            if p in rows:
+                if p is rows[p][1][0]:
+                    group_rows(c, context, *rows[p], cur)
+                continue
             c.operator("ddm.goto", text=p.name if p.name.lower() == ROLE[p.ddm.role].lower() else "%s (%s)" % (p.name, ROLE[p.ddm.role].lower()), depress=p is cur, icon="CON_ROTLIKE").target = p.name
+        cylinders = grp.listed(sc, "cyl")
+        if cylinders:
+            c = l.column(align=True)
+            c.label(text="Cylinder groups:")
+            for q in cylinders:
+                group_rows(c, context, *q, o, True)
+        group_buttons(l, context, cur if cur in ps else None)
         if cur in ps:
             if cur.ddm.role == "MOVING":
                 ramp_ui(l, cur)
@@ -1041,9 +1095,7 @@ class DDM_PT_move(Step, bpy.types.Panel):
         if c:
             follow_box(c, context)
             c.prop(sc.ddm, "pressure")
-        c = fold(l, "ddm_levers", "Keys of my own", True)
-        if c:
-            lever_box(c, context)
+        keys_link(l, context)
 
 
 def axle_line(l, context, v, i, x, ax, open_):
@@ -1095,7 +1147,7 @@ def axle_line(l, context, v, i, x, ax, open_):
 
 
 class DDM_PT_wheels(Step, bpy.types.Panel):
-    bl_label = "4  Wheels, weight, engine"
+    bl_label = "4  Wheels, springs, weight"
     bl_order = 1
     step = "WHEELS"
 
@@ -1104,9 +1156,13 @@ class DDM_PT_wheels(Step, bpy.types.Panel):
         l, sc = self.layout, context.scene
         s, v = sc.ddm, Vehicle(sc)
         ws = v.wheels()
+        if s.kind == "tracked":
+            return pages.tracks_page(l, context)
+        if s.kind == "attachment":
+            return pages.tool_page(l, context)
         l.operator("ddm.wheels", text="Set up all wheels for me", icon="MODIFIER")
         if not ws:
-            return wrap(l, "Select your wheels and press Wheel in step 2, or take ready ones under Add.", context, "INFO")
+            return wrap(l, "Select your wheels and press Wheel in %s, or take ready ones under Add." % view.at(sc, "PARTS"), context, "INFO")
         wheel_sliders(l, v)
         xs, o = v.axles(), context.object
         W = [axles.wheels_at(v, i) for i in range(len(xs))]
@@ -1135,43 +1191,163 @@ class DDM_PT_wheels(Step, bpy.types.Panel):
             q.enabled = not (s.auto_drive and s.kind == "wheeled")
             q.prop(s, "payload")
             c.prop(s, "auto_ride")
-            if not s.auto_ride:
-                c.prop(s, "brake_front")
-                c.prop(s, "brake_rear")
+        weight_fold(l, context, s, v)
+
+
+def weight_fold(l, context, s, v):
+    c = fold(l, "ddm_weight", "Weight: {:,.0f} kg".format(s.weight), True)
+    if c:
+        com = v.one("COM")
+        if com:
+            c.operator("ddm.goto", text="Select the middle of the weight", icon="RESTRICT_SELECT_OFF").target = com.name
+        else:
+            wrap(c, "Its middle is worked out from your model.", context)
+            c.operator("ddm.place", text="Place the middle myself", icon="PIVOT_MEDIAN").what = "COM"
+
+
+def track_folds(l, context, s):
+    """The engine of a tracked machine. Its tracks have their own page."""
+    c = fold(l, "ddm_track_engine", "Engine")
+    if c:
+        q = c.column(align=True)
+        for k in ("trk_power", "trk_rpm", "trk_idle", "fuel_tank"):
+            q.prop(s, k)
+    l.operator("ddm.step", text="Tracks and travel speed", icon="MESH_TORUS").to = "WHEELS"
+
+
+def engine_folds(l, context, s, rad):
+    """Engine, gearbox and engine speed: the numbers of a truck or tractor."""
+    own = s.drive == "OWN"
+    c = fold(l, "ddm_engine", "Engine: %.0f kW" % s.power_kw)
+    if c:
+        c.prop(s, "auto_drive")
+        if s.auto_drive:
+            wrap(c, "The engine, gearbox and speeds are chosen from the weight. Switch this off to set them yourself.", context, "INFO", 8)
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        q.prop(s, "drive", text="")
+        q.prop(s, "power_kw")
+        q.prop(s, "torque")
+        q.prop(s, "fuel_tank")
+        wrap(c, "= %.0f hp. Full power from about %.0f rpm" % (engine.hp(s.power_kw), engine.power_rpm(s)), context)
+        if not len(s.gears):
+            wrap(c, "The gearbox and engine speeds of this file are not filled in yet. The game gets the numbers of %s until you do." % ("the preset" if not own else "the opened mod"), context, "INFO", 8)
+            c.operator("ddm.engine_reset", text="Use the opened mod's numbers" if own else "Use the preset's numbers", icon="FILE_REFRESH").what = "ALL"
+    if not len(s.gears):
+        return
+    n = engine.numbers(s)
+    c = fold(l, "ddm_gears", "Speed and gearbox: %d gears" % len(s.gears))
+    if c:
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        q.prop(s, "top_speed")
+        c.label(text="Gears, 1 is the strongest:")
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        for i, g in enumerate(s.gears):
+            q.prop(g, "ratio", text="Gear %d" % (i + 1))
+        r = c.row(align=True)
+        r.enabled = not s.auto_drive
+        r.operator("ddm.gear_add", text="Add a gear", icon="ADD")
+        r.operator("ddm.gear_remove", text="Remove the last", icon="REMOVE")
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        q.prop(s, "gear_reverse")
+        q.prop(s, "gear_low")
+        q.prop(s, "final_auto")
+        if s.final_auto:
+            q.label(text="Final drive: %.2f, from the top speed" % engine.final_of(n, s.top_speed, rad))
+        else:
+            q.prop(s, "final_drive")
+        if rules.DRIVES.get(s.drive):
+            r = c.row(align=True)
+            r.enabled = not s.auto_drive
+            r.operator("ddm.engine_reset", text="Reset to the preset's gears", icon="LOOP_BACK").what = "GEARS"
+    c = fold(l, "ddm_rpm", "Engine speed: %.0f to %.0f rpm" % (s.idle_rpm, s.max_rpm), True)
+    if c:
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        q.prop(s, "idle_rpm")
+        q.prop(s, "peak_lo")
+        q.prop(s, "peak_hi")
+        q.prop(s, "max_rpm")
+        q.prop(s, "eng_friction")
+        q.prop(s, "eng_inertia")
+        q.prop(s, "drag_area")
+    c = fold(l, "ddm_conv", "Converter: stall %.0f rpm" % s.conv_stall, True)
+    if c:
+        q = c.column(align=True)
+        q.enabled = not s.auto_drive
+        q.prop(s, "conv_stall")
+        q.prop(s, "conv_ratio")
+        q.prop(s, "conv_coupling")
+        q.prop(s, "conv_lockup")
+
+
+def brake_folds(l, context, s, v):
+    c = fold(l, "ddm_brakes", "Brakes")
+    if c:
+        c.prop(s, "auto_brake")
+        q = c.column(align=True)
+        q.enabled = not s.auto_brake
+        q.prop(s, "brake_front")
+        q.prop(s, "brake_rear")
+        c.prop(s, "park_auto")
+        q = c.column(align=True)
+        q.enabled = not s.park_auto
+        q.prop(s, "park_brake")
+
+
+def steering_fold(l, context, s, v):
+    c = fold(l, "ddm_steering", "Steering", True)
+    if c:
+        c.prop(s, "max_steer")
+        c.prop(s, "steer_ratio")
+        sw = v.one("STEERWHEEL")
+        if sw:
+            c.prop(s, "wheel_turns")
+            c.prop(sw.ddm, "away", text="Steering wheel turns the other way")
+            c.operator("ddm.goto", text="Select the steering wheel", icon="MESH_CIRCLE", depress=sw is context.object).target = sw.name
+        else:
+            wrap(c, "The steering wheel turns in the game when you mark it in %s." % view.at(context.scene, "PARTS"), context, "INFO")
+
+
+class DDM_PT_engine(Step, bpy.types.Panel):
+    bl_label = "5  Engine and brakes"
+    bl_order = 1
+    step = "ENGINE"
+
+    def draw(self, context):
+        self.layout.scale_y = 1.12
+        l, sc = self.layout, context.scene
+        s, v = sc.ddm, Vehicle(sc)
+        ws = v.wheels()
+        if s.kind == "tracked":
+            return track_folds(l, context, s)
+        if s.kind == "attachment":
+            wrap(l, "An attachment has no engine, brakes or steering. The machine it goes on gives it oil.", context, "INFO")
+            return try_moves(l)
         if s.kind == "wheeled":
-            c = fold(l, "ddm_engine", "Engine: %.0f kW, %.0f km/h" % (s.power_kw, s.top_speed), True)
-            if c:
-                c.prop(s, "auto_drive")
-                q = c.column(align=True)
-                q.enabled = not s.auto_drive
-                q.prop(s, "drive", text="")
-                q.prop(s, "power_kw")
-                q.prop(s, "torque")
-                q.prop(s, "top_speed")
-                c.prop(s, "fuel_tank")
-            c = fold(l, "ddm_steering", "Steering", True)
-            if c:
-                c.prop(s, "max_steer")
-                c.prop(s, "steer_ratio")
-                sw = v.one("STEERWHEEL")
-                if sw:
-                    c.prop(s, "wheel_turns")
-                    c.prop(sw.ddm, "away", text="Steering wheel turns the other way")
-                    c.operator("ddm.goto", text="Select the steering wheel", icon="MESH_CIRCLE", depress=sw is o).target = sw.name
-                else:
-                    wrap(c, "The steering wheel turns in the game when you mark it in step 2.", context, "INFO")
-        c = fold(l, "ddm_weight", "Weight: {:,.0f} kg".format(s.weight), True)
-        if c:
-            com = v.one("COM")
-            if com:
-                c.operator("ddm.goto", text="Select the middle of the weight", icon="RESTRICT_SELECT_OFF").target = com.name
-            else:
-                wrap(c, "Its middle is worked out from your model.", context)
-                c.operator("ddm.place", text="Place the middle myself", icon="PIVOT_MEDIAN").what = "COM"
+            engine_folds(l, context, s, max([w.ddm.radius for w in ws] or [.5]))
+        brake_folds(l, context, s, v)
+        if s.kind == "wheeled":
+            steering_fold(l, context, s, v)
+        else:
+            wrap(l, "A trailer has no engine and no steering. Only its brakes are set here.", context, "INFO")
+
+
+class DDM_PT_keys(Step, bpy.types.Panel):
+    bl_label = "7  Keys and functions"
+    bl_order = 1
+    step = "KEYS"
+
+    def draw(self, context):
+        self.layout.scale_y = 1.12
+        pages.keys_page(self.layout, context)
 
 
 class DDM_PT_places(Step, bpy.types.Panel):
-    bl_label = "5  Equipment"
+    bl_label = "6  Equipment"
     bl_order = 1
     step = "PLACES"
 
@@ -1184,8 +1360,10 @@ class DDM_PT_places(Step, bpy.types.Panel):
             c = fold(l, "ddm_p_" + k, t)
             if c:
                 places(c, context, E)
-                if k == "load":
+                if k == "load" and rules.rolls(s.kind):
                     deck_row(c, context)
+        from . import lightview
+        lightview.box(l, context)
 
 
 _icons = None
@@ -1215,12 +1393,12 @@ def finish_box(l, context):
         g = b.grid_flow(columns=3, even_columns=True, align=True)
         for k, t, _ in rules.WEAR:
             g.operator("ddm.finish", text=t, depress=k == w).wear = k
-    wrap(b, {"GLASS": "Tinted and see-through.", "MIRROR": "Shiny like a mirror. A mod's mirror shows no picture of what is behind.", "LENS": "Lamp glass. The light itself comes from the lights in step 5.", "CHROME": "Shiny metal, no liveries on it.",
+    wrap(b, {"GLASS": "Tinted and see-through.", "MIRROR": "Shiny like a mirror. A mod's mirror shows no picture of what is behind.", "LENS": "Lamp glass. The light itself comes from the lights in %s." % view.at(context.scene, "PLACES"), "CHROME": "Shiny metal, no liveries on it.",
              "RUBBER": "Dull black rubber, no liveries on it.", "PAINT": "Liveries can repaint this."}[a], context, "INFO", 24)
 
 
 class DDM_PT_colours(Step, bpy.types.Panel):
-    bl_label = "6  Colours"
+    bl_label = "8  Colours"
     bl_order = 1
     step = "COLOURS"
 
@@ -1234,6 +1412,9 @@ class DDM_PT_colours(Step, bpy.types.Panel):
         b = fold(l, "ddm_c_finish", "Surface: glass, mirror, wear")
         if b:
             finish_box(b, context)
+        b = fold(l, "ddm_c_bake", "Paint and bake (make the pictures)", True)
+        if b:
+            baking.bake_box(b, context)
         b = fold(l, "ddm_c_pics", "Pictures (baked textures)", True)
         if b:
             pictures_box(b, context)
@@ -1367,39 +1548,139 @@ class DDM_PT_hulls(Step, bpy.types.Panel):
         l.prop(context.scene.ddm, "solid_fill")
 
 
+def group_rows(l, context, g, members, cur, ends=False):
+    """A group as one row that opens to its members. ends: they are cylinders."""
+    r = l.row(align=True)
+    r.prop(g, "open", text="", icon="TRIA_DOWN" if g.open else "TRIA_RIGHT", toggle=True)
+    r.operator("ddm.group_pick", text="%s (%d)" % (g.name, len(members)), icon="STRIP_COLOR_%02d" % int(g.colour), depress=cur in members).gid = g.gid
+    if not g.open:
+        return
+    b = l.box().column(align=True)
+    b.prop(g, "name", text="")
+    b.row(align=True).prop(g, "colour", expand=True)
+    for o in members:
+        r = b.row(align=True)
+        name = build.ram_name(Vehicle(context.scene), o) if ends else o.name
+        r.operator("ddm.goto", text=name, depress=o is cur).target = o.name
+        r.prop(o.ddm, "own_values", text="Own", toggle=True)
+    b.operator("ddm.ungroup", text="Ungroup", icon="X").gid = g.gid
+
+
+def group_buttons(l, context, cur):
+    """Grouping and making the other side, under the list of parts."""
+    sc = context.scene
+    g, _ = grp.of(sc, cur) if cur is not None else (None, [])
+    c = l.column(align=True)
+    if cur is not None and g is None:
+        other = grp.partner(sc, cur) if cur.ddm.role in ("MOVING", "GATE") else None
+        if other is not None:
+            c.operator("ddm.group", text="Group with \"%s\"" % other.name, icon="LINKED").name = cur.name
+        elif grp.can_mirror(sc, cur):
+            c.operator("ddm.other_side", icon="MOD_MIRROR").name = cur.name
+    if len([o for o in context.selected_objects if grp.thing(sc, o) is not None]) > 1:
+        c.operator("ddm.group", text="Group the selected", icon="LINKED")
+
+
+def block_tools(l):
+    g = l.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+    g.operator("ddm.solid_fit", text="Fit")
+    g.operator("ddm.solid_wedge", text="Wedge")
+    g.operator("ddm.solid_turn", text="Turn")
+    g.operator("ddm.solid_grow", text="Grow").amount = 2
+    g.operator("ddm.solid_grow", text="Shrink").amount = -2
+    g.operator("ddm.solid_split", text="Split")
+    g.operator("ddm.solid_join", text="Join")
+    g.operator("ddm.solid_copy", text="Copy")
+    g.operator("ddm.solid_remove", text="Delete")
+
+
 class DDM_PT_solid(Step, bpy.types.Panel):
-    bl_label = "7  Collision"
+    bl_label = "9  Collision"
     bl_order = 1
     step = "SOLID"
 
     def draw(self, context):
         self.layout.scale_y = 1.12
-        l, o = self.layout, context.object
-        v = Vehicle(context.scene)
-        wrap(l, "The add-on wraps every part in simple collision blocks by itself. The coloured boxes show them. You only need this step if something bumps or sinks in.", context)
-        p = ops.part_of(context) if o else None
-        if p is None or not v.physics(p):
-            p = v.frame
+        l, sc = self.layout, context.scene
+        s = sc.ddm
+        v = Vehicle(sc)
+        if context.mode == "EDIT_MESH":
+            wrap(l, "Select faces of the model, then:", context, "INFO")
+            l.operator("ddm.solid_faces", icon="MESH_CUBE")
+        elif not s.solid_edit:
+            wrap(l, "Every part has collision blocks by itself. Change them only if something bumps or sinks in.", context)
+        p = blockedit.chosen(context)
         if p is None:
             return
-        l.label(text="Part \"%s\":" % p.name)
-        l.prop(p.ddm, "collision", expand=True)
-        l.operator("ddm.solid_auto", icon="MESH_ICOSPHERE")
-        l.operator("ddm.solid", icon="ADD")
-        l.prop(context.scene.ddm, "solid_fill")
-        l.operator("ddm.solid_show", icon="HIDE_OFF")
+        g = l.grid_flow(columns=2, even_columns=True, align=True)
+        for q in blockedit.parts(v):
+            gr, _ = grp.of(sc, q)
+            g.operator("ddm.solid_part", text=q.name, depress=q is p, icon="STRIP_COLOR_%02d" % int(gr.colour) if gr else "NONE").name = q.name
+        r = l.column(align=True)
+        r.scale_y = 1.3
+        if s.solid_edit:
+            r.operator("ddm.solid_edit", text="Done editing", icon="CHECKMARK", depress=True).done_ = True
+        else:
+            r.operator("ddm.solid_edit", icon="EDITMODE_HLT").done_ = False
+        slider(l, v, p)
+        for q, (o, _) in moving.held(v).items():
+            if q is p:
+                wrap(l, "\"%s\" can't go further: \"%s\" is in the way." % (p.name, o.name), context, "ERROR", 24)
+        gr, other = blockedit.twin(sc, p)
+        if gr is not None:
+            l.prop(gr, "mirror", toggle=True)
+            if not gr.mirror and not blockedit.alike(sc, p, other):
+                wrap(l, "\"%s\" has other blocks than this side." % other.name, context, "INFO", 24)
+                l.operator("ddm.solid_over", icon="MOD_MIRROR")
+        own = blockedit.shapes(v, p)
+        c = l.column(align=True)
+        if not own:
+            c.label(text="Automatic blocks")
+            c.operator("ddm.solid_auto", text="Change these blocks", icon="EDITMODE_HLT")
+        else:
+            c.label(text="%d own block%s:" % (len(own), "" if len(own) == 1 else "s"))
+            g = c.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+            for i, o in enumerate(own):
+                g.operator("ddm.solid_pick", text="Block %d" % (i + 1), depress=o.select_get()).name = o.name
+            block_tools(l.column(align=True))
+        c = l.column(align=True)
+        r = c.row(align=True)
+        r.operator("ddm.solid_new", text="New block", icon="ADD")
+        if not s.solid_edit:
+            r.operator("ddm.solid", text="Round selected")
+        if own:
+            c.operator("ddm.solid_auto", text="New automatic blocks", icon="FILE_REFRESH")
+        for words, good, _ in blockedit.fit(sc):
+            wrap(l, words, context, "INFO" if good is None else "CHECKMARK" if good else "ERROR", 24)
+        c = fold(l, "ddm_solid_more", "Options", True)
+        if c:
+            c.row(align=True).prop(p.ddm, "collision", expand=True)
+            c.prop(s, "solid_fill")
+            c.operator("ddm.solid_show", icon="HIDE_OFF")
+
+
+NO_DRIVE = "Driving isn't simulated for this kind of machine. Try its hinges and cylinders in %s, and the whole thing in the game."
+
+
+def try_moves(l):
+    l.operator("ddm.step", text="To hinges and cylinders", icon="CON_ROTLIKE").to = "MOVE"
 
 
 class DDM_PT_play(Step, bpy.types.Panel):
-    bl_label = "8  Playtest"
+    bl_label = "10  Playtest"
     bl_order = 1
     step = "PLAY"
 
     def draw(self, context):
         l, s = self.layout, context.scene.ddm
+        if not rules.rolls(s.kind):
+            wrap(l, NO_DRIVE % view.at(context.scene, "MOVE"), context, "INFO")
+            return try_moves(l)
         c = l.column()
         c.scale_y = 1.6
         c.operator("ddm.playtest", icon="PLAY")
+        from . import lightview
+        lightview.box(l, context)
         r = l.row(align=True)
         r.label(text="Picture:")
         r.prop(s, "play_look", expand=True)
@@ -1434,7 +1715,7 @@ class DDM_PT_play(Step, bpy.types.Panel):
 
 
 class DDM_PT_out(Step, bpy.types.Panel):
-    bl_label = "9  Check and export"
+    bl_label = "Check and export"
     bl_order = 1
     step = "OUT"
 
@@ -1549,7 +1830,7 @@ class DDM_MT_mark(bpy.types.Menu):
     bl_label = "This is the ..."
 
     def draw(self, context):
-        for k in ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "STEERWHEEL", "NONE"):
+        for k in rules.marks(context.scene.ddm.kind):
             self.layout.operator("ddm.mark", text=ROLE[k]).role = k
 
 

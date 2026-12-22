@@ -3,8 +3,8 @@
 
 
 def modules():
-    from . import axles, blocks, cut, lighter, live, livery, make, moving, ops, overlay, panel, playtest, points, props, shelf, stretch, ui, view
-    return (props, view, ops, make, axles, cut, shelf, lighter, stretch, points, playtest, livery, blocks, ui, panel, overlay, moving, live)
+    from . import adopt, axles, engine, kit9, baking, blockedit, blocks, cut, groups, lighter, live, livery, make, moving, lightview, ops, overlay, pages, panel, picview, playtest, points, props, shelf, stretch, ui, view
+    return (props, engine, kit9, view, adopt, ops, groups, blockedit, make, axles, cut, shelf, lighter, stretch, points, pages, playtest, livery, blocks, baking, ui, panel, overlay, picview, lightview, moving, live)
 
 
 def register():
