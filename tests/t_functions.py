@@ -144,7 +144,7 @@ FOLDS = ["ddm_key_levers", "ddm_key_own", "ddm_functions", "ddm_stations", "ddm_
          "ddm_p_load", "ddm_p_seat", "ddm_p_lamp", "ddm_engine", "ddm_track_engine", "ddm_springs", "ddm_axles"] + ["ddm_act_%d" % i for i in range(5)] + ["ddm_st_0"]
 for k in FOLDS:
     panel.opened[k] = True
-for kind in ("EXCAVATOR", "CTL", "BUCKET", "SEMI", "FLATSEMI", "TIPSEMI"):
+for kind in ("EXCAVATOR", "DUMPER", "CTL", "BUCKET", "SEMI", "FLATSEMI", "TIPSEMI"):
     sc = made(kind)
     s = sc.ddm
     if kind != "BUCKET":

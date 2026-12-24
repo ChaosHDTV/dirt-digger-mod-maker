@@ -5,14 +5,14 @@ Build trucks, tractors, trailers, semis, excavators, loaders, buckets, paints an
 ## Install
 
 1. In Blender: Edit, Preferences, Get Extensions. Click the small arrow at the top right and choose **Install from Disk**.
-2. Pick **dirt_digger_mod_maker-1.15.1.zip**. Don't unpack it.
+2. Pick **dirt_digger_mod_maker-1.16.0.zip**. Don't unpack it.
 3. In the 3D view press <kbd>N</kbd>, click the tab **Dirt Digger** and start a vehicle. From then on the menu is right in the view.
 
 ## The quick way: start with a ready vehicle
 
 Press **Start with a ready vehicle**, choose a type, colours, axles and bed size. It can be driven and exported at once. Change anything you like: it is ordinary Blender geometry.
 
-Also on the list: a tracked excavator, a compact track loader, a digging bucket, a semi tractor, and a flatbed or tipping semi trailer. They are ready for the game too (tracked machines and tools can't be test driven here). The semi trailers fit the semi tractor, and each bucket fits one of the two tracked machines: choose which with **For**.
+Also on the list: a tracked excavator, a tracked dumper whose cab and bed turn all the way round, a compact track loader, a digging bucket, a semi tractor, and a flatbed or tipping semi trailer. They are ready for the game too (tracked machines and tools can't be test driven here). The semi trailers fit the semi tractor, and each bucket fits one of the two tracked machines: choose which with **For**.
 
 ![A ready tipper truck with its hinges, cylinder and wheels marked](1_start.jpg)
 
@@ -248,11 +248,29 @@ A trailer has no driver. The towing machine tips its bed with Page Up and Page D
 
 ## Tracked machines
 
-For an excavator or a track loader, step 4 is **Tracks**. **Measure from the model** reads the parts with "track" or "belt" in their name (else the size of the frame) and places the four track ends. Move them with <kbd>G</kbd> and the numbers follow. Travel speeds and pulling force are on the same page.
+For an excavator, a tracked dumper or a track loader, step 4 is **Tracks**. **Measure from the model** reads the parts with "track" or "belt" in their name (else the size of the frame) and places the four track ends. Move them with <kbd>G</kbd> and the numbers follow. Travel speeds and pulling force are on the same page. The game gives a machine at most 1.2 times its own weight as pull.
 
-A turret turns on a hinge: in step 3 tick **Turns all the way round** and **Turns by a motor**, and set its speed and strength. In step 6 add the coupler (two pins or a quick plate) and the bucket edges.
+### Tracks that move
 
-![Step 4 of an excavator: tracks instead of wheels](35_tracks.jpg)
+**Make a moving track** makes one link, steel or rubber, and shows it laid all the way round, as the game does. Sprockets, idlers and rollers that turn come with it. A standing track you had is hidden, not deleted. Slide **Run the track** to see it move.
+
+![Step 4 of a tracked dumper: one link laid all the way round](35_tracks.jpg)
+
+**Your own link:** model one link lying flat, forward is forward, its inner side up. Select it and press **The selected piece is my link**. It may have up to 600 triangles, with 12 to 120 links on each side. Change that one link and all the others follow. For your own sprocket, idler or roller press **The selected piece turns too**.
+
+A machine may have 24 parts. The link and every turning wheel count as one each, so the page counts along. A left and a right roller can be one piece.
+
+### Upper bodies that turn, and beds on tracks
+
+Select the upper body and press **Upper body that turns all round** (steps 3 and 4). It gets its hinge, a motor and a lever. A cab or bed that stands on it turns along, and so does the driver's view. Set speed and strength of the motor at its hinge.
+
+Since game 0.5.11 a tracked machine can carry a **tipping bed**, with a tailgate and a load, just like a truck. Mark your own as the bed or add one from the pieces.
+
+![The tracked dumper with its upper body turned and its bed tipped](44_dumper.jpg)
+
+For a digging machine, add the coupler (two pins or a quick plate) and the bucket edges in step 6.
+
+> Tracked machines can't be test driven in Blender. Try them in the game.
 
 ## Buckets and other tools
 
@@ -432,6 +450,6 @@ Press **New building blocks** on the first page. Add a block, wall, barrier, ram
 
 > If the pieces don't show up in the game, open the console there and type **gp.mods.blocks 1**.
 
-## What the game doesn't do yet (version 0.5.8)
+## What the game doesn't do yet (version 0.5.12)
 
 Forks and hooks don't lift anything yet; only buckets dig. The game's own machines can't take tools from a mod.

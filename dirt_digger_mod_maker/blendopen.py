@@ -1017,7 +1017,7 @@ def read_names(sc, stage, name, man):
             on.append(q or enclosing(frame, list(child_of), e.matrix_world.translation) or frame)
         cyl[n] = (A, B, on[0], on[1])
     # ---- the bed: the pinned part a cylinder lifts, or the one that is named like one
-    tip = [m for m in child_of if rules.rolls(kind) and re.search(r"bed|tub|body|dump|tipper|box", m.name, re.I) and "gate" not in m.name.lower()]
+    tip = [m for m in child_of if rules.has_bed(kind) and re.search(r"bed|tub|body|dump|tipper|box", m.name, re.I) and "gate" not in m.name.lower()]
     lifted = [c[3] for c in cyl.values() if rules.rolls(kind) and c[3] in child_of and c[3] not in tip]
     bed = max(tip or lifted, key=lambda m: volume(family(m)) if m in loose else 0) if (tip or lifted) else None
 
@@ -1218,7 +1218,7 @@ def after_other(scene):
         s.trk_yc, s.trk_xe = m
         s.trk_at = m
         z = sum(o.matrix_world.translation.z for o in v.role("TRACK")) / len(v.role("TRACK"))
-        s.trk_re = round(max(.1, z - s.trk_belt), 3)
+        s.trk_re = round(max(.1, z), 3)                      # the outer line of the track: its places sit that high
         s.trk_rollers = ", ".join("%g" % round(m[1] * k, 2) for k in (-.6, -.2, .2, .6))
     return ["Weight %d kg from the shapes. The numbers of the tracks and the engine are a start: set your own." % round(v.mass())]
 

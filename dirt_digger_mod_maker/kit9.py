@@ -6,7 +6,7 @@ import json
 import bpy
 from bpy.app.handlers import persistent
 
-from . import rig, rules
+from . import belt, rig, rules
 from .model import Vehicle, extra
 
 KIT = 9
@@ -228,6 +228,7 @@ def take(scene, q, man=None):
     take_tool(s, a_dict(q.get("tool")))
     if q.get("kind") == "tracked":
         take_tracks(s, q)
+        belt.take(scene, q, named)
         m = measure_tracks(v)
         if m:
             s.trk_at = m
@@ -308,7 +309,8 @@ def write_tracks(v, src):
         mt["belly"] = [kept(a, b) for a, b in zip(belly, was)]
     elif any(belly):
         mt["belly"] = [num(a) for a in belly]
-    put(s.trk_power, ((eng, eng_old, "power_w" if "power_w" in eng_old else "power", 1),))
+    # the drive goes by "power", the game's shop by "power_w" (without it, it takes 55 kW): a new machine says both, an opened one what it said
+    put(s.trk_power, [(eng, eng_old, k, 1) for k in ("power", "power_w") if k in eng_old or not {"power", "power_w"} & set(eng_old)])
     put(s.trk_rpm, ((eng, eng_old, "governed_rpm", 1),))
     put(s.trk_idle, ((eng, eng_old, "idle_rpm", 1),))
     sp, was = [x for x in (s.trk_kmh_low, s.trk_kmh_high) if x], speeds(top_old, eng_old)
@@ -478,6 +480,7 @@ def write(sheet, src, v, spot):
             sheet["tracks"].pop(e, None)
             if names:
                 sheet["tracks"][e] = in_order(names, a_dict(src.get("tracks")).get(e))
+        belt.write(v, sheet["tracks"], a_dict(src.get("tracks")), in_order)
 
 
 def manifest(man, s, old):

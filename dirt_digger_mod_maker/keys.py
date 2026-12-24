@@ -255,7 +255,7 @@ def for_scene(scene, v=None):
     v = v or Vehicle(scene)
     s = scene.ddm
     found = machine_levers(v)
-    body = body_lever(v, found) if rules.rolls(s.kind) else None
+    body = body_lever(v, found) if rules.has_bed(s.kind) else None
     solved = solve(list(found), "wheeled" if s.kind == "attachment" else s.kind, s.controls, sheet_levers(s), body,
                    [n for n, e in found.items() if e["ramp"]])
     return found, solved

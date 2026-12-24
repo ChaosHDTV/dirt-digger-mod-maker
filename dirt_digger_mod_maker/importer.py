@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
-from . import build, engine, glb, groups, kit9, rig, rules
+from . import belt, build, engine, glb, groups, kit9, rig, rules
 from .model import Vehicle
 from .shapes import attach
 
@@ -232,6 +232,8 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
     bed = q.get("bed") or {}
     s.kind = q["kind"]
     used, obj, shared = set(), {}, {}
+    turning = belt.jobs(q) if s.kind == "tracked" else {}
+    link = (q.get("tracks") or {}).get("link_mesh") if s.kind == "tracked" else None
     root = next((n for n, b in bodies.items() if not b.get("parent")), None)
     if root is None or root not in node:
         raise ModError("The mod's main body is missing in its model")
@@ -240,6 +242,9 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
     gate = (bed.get("tailgate") or {}).get("body")
     pinned = {p["child"] for p in pins.values()}
 
+    if link in node and link not in bodies:                  # the game refuses such a pack; here it is put right
+        bodies[link] = {"parent": root, "drawn": True}
+        say.append("The track link \"%s\" was missing in the list of parts. The game doesn't load such a mod, so it was added." % link)
     for n, b in bodies.items():
         if n not in node:
             say.append("Part \"%s\" has no shape in the model and was left out." % n)
@@ -265,6 +270,10 @@ def _open(scene, man, q, r, png, rest, many, tex=None):
             up_ = W[i].to_3x3() @ Vector((0, 0, 1))
             d.away = up_.dot(Vector((-.6, 0, 1))) < 0
             d.column, d.center = (0, 0, -1 if d.away else 1), (0, 0, 0)
+        elif n == link and b.get("drawn"):
+            d.role, d.link_fixed = "TRACKLINK", True
+        elif n in turning and b.get("drawn"):
+            d.role, d.track_job = "TRACKWHEEL", turning[n]
         elif n == (q.get("hitch") or {}).get("jack_leg") and b.get("drawn") and b.get("parent"):
             d.role = "JACKLEG"
         elif n == gate:

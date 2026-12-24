@@ -5,6 +5,7 @@ import math
 import bpy
 from mathutils import Matrix, Vector
 
+from . import belt
 from .model import AX, Vehicle, column, v_owner, wheel_centre
 
 
@@ -30,6 +31,7 @@ class Posing:
             self.rams.append((a, b, v_owner(v, a), v_owner(v, b), None if a.ddm.mount == "FIXED" else tube, None if b.ddm.mount == "FIXED" else rod))
         self.wheels = [(w, v.parent_part(w) or v.frame, wheel_centre(w)) for w in v.wheels()]
         self.hubs = [(o, v.parent_part(o) or v.frame) + column(o) for o in v.role("STEERWHEEL")]
+        self.rollers = [(o, belt.axle(o), v.s.trk_re if o.ddm.track_job != "ROLLER" and v.s.trk_re else belt.wheel_radius(v, o)) for o in v.role("TRACKWHEEL")]
         self.moved = []
 
     def matrices(self, angles):
@@ -119,12 +121,19 @@ class Posing:
             P = U @ self.rest[par] if par is not None else Matrix.Identity(4)
             W = U @ Matrix.Translation((0, 0, up)) @ T @ Matrix.Translation(c) @ Matrix.Rotation(turns.get(w, 0), 4, "Z") @ Matrix.Rotation(roll * 2 * math.pi, 4, "Y") @ Matrix.Translation(-c) @ self.rest[w]
             w.matrix_basis = (P @ w.matrix_parent_inverse).inverted() @ W
+        run = roll * 2 * math.pi * self.v.s.trk_re           # a moving track: one turn of its sprocket
+        for o, c, r in self.rollers:
+            par = o.parent
+            P = self.rest[par] if par is not None else Matrix.Identity(4)
+            o.matrix_basis = (P @ o.matrix_parent_inverse).inverted() @ Matrix.Translation(c) @ Matrix.Rotation(run / r, 4, "Y") @ Matrix.Translation(-c) @ self.rest[o]
+        if self.v.s.kind == "tracked" and self.v.role("TRACKLINK"):
+            belt.lay(self.scene, run)
         for o, part, c, n in self.hubs:                      # left is against the clock, as the driver sees it
             par, U = o.parent, D.get(part, Matrix.Identity(4))
             P = U @ self.rest[par] if par is not None else Matrix.Identity(4)
             W = U @ Matrix.Translation(c) @ Matrix.Rotation(steer * self.v.s.wheel_turns * 2 * math.pi, 4, n) @ Matrix.Translation(-c) @ self.rest[o]
             o.matrix_basis = (P @ o.matrix_parent_inverse).inverted() @ W
-        self.moved = [w for w, _, _ in self.wheels] + [q[0] for q in self.hubs] + self.parts
+        self.moved = [w for w, _, _ in self.wheels] + [q[0] for q in self.hubs] + [q[0] for q in self.rollers] + self.parts
         for o in self.parts:                                 # parents come first
             par = o.parent
             P = Matrix.Identity(4)
@@ -329,6 +338,8 @@ def rest(scene):
     try:
         put_back(scene)
         s = scene.ddm
+        if s.pose_roll and s.kind == "tracked":
+            belt.lay(scene)
         s.posing, s.pose_steer, s.pose_ride, s.pose_rock, s.pose_roll = False, 0, 0, 0, 0
         for o in scene.objects:
             if o.ddm.pose or o.ddm.pose_back:

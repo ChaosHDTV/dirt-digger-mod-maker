@@ -6,7 +6,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import groups, live, moving, ops, rig, rules, templates, view, reach
+from . import belt, groups, live, moving, ops, rig, rules, templates, view, reach
 from .model import GEOMETRY, Vehicle, axis_of, middle, owner, up, wheel_centre
 from .shapes import Builder, attach, world_of
 
@@ -434,6 +434,8 @@ def add(scene, kind, p):
                 attach(o, f, Matrix.Translation((x, 0, p.radius)))
                 o.ddm.axle_in, o.ddm.axle_of = "YES", w
     elif kind in ("BED", "TUB", "DECK"):
+        if scene.ddm.kind == "tracked":                      # on the upper body that turns, if there is one
+            f = belt.turntable(Vehicle(scene)) or f
         x1 = p.at + p.length / 2
         x0, z = x1 - p.length, p.height
         if kind != "DECK":
@@ -479,6 +481,8 @@ def add(scene, kind, p):
             if d:
                 Vehicle(scene).hinge(o).ddm.lo = d
     elif kind == "CAB":
+        if scene.ddm.kind == "tracked":
+            f = belt.turntable(Vehicle(scene)) or f
         templates.cab(scene, c, f, 0.0)
         for o in [o for o in scene.objects if o not in was and (o.parent is f or o.parent is None)]:
             attach(o, f, Matrix.Translation((p.at, 0, p.height - 1.2)) @ world_of(o))
@@ -557,6 +561,10 @@ class DDM_OT_add(ops.Base, bpy.types.Operator):
             self.gap = round(self.radius * 2.55, 2)
             self.steer, self.drive = not ws and not trailer, "NO" if trailer else "YES" if ws else "4WD"
         elif self.kind in ("BED", "TUB", "DECK"):
+            on = belt.turntable(v) if sc.ddm.kind == "tracked" else None
+            if on is not None:
+                lo, hi = rig.box_of(on)
+                top = v.hinge(on).matrix_world.translation.z + .25
             room = hi.x - lo.x - (2.2 if not trailer else .4)
             self.length, self.height = max(1.5, round(room, 1)), round(top + {"BED": .352, "TUB": .20, "DECK": .27}[self.kind], 3)
             self.at = lo.x + self.length / 2

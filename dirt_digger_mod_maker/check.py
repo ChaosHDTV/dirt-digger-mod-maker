@@ -7,8 +7,8 @@ import re
 import bpy
 from mathutils import Matrix, Vector
 
-from . import build, engine, keys, kit9, moving, reach, rig, rules, follow
-from .model import GEOMETRY, Vehicle, apply, extra, middle, owner, roundest, turn, tyre, wheel_centre
+from . import belt, build, engine, keys, kit9, moving, reach, rig, rules, follow
+from .model import GEOMETRY, Vehicle, apply, extra, middle, owner, roundest, turn, tyre, up, wheel_centre
 from .shapes import attach, world_of
 
 
@@ -543,6 +543,7 @@ def kit9_look(scene, v, out):
             warn("The tracks need the radius of their end wheels, how far apart they are and how long they are.")
         if s.trk_xe and any(abs(x) > s.trk_xe + .01 for x in kit9.floats(s.trk_rollers)):
             warn("A roller lies beyond the end wheels of its track.")
+        belt.check(v, stop, warn, tip)
 
     # ---- coupler and tool
     cps = v.role("COUPLER")
@@ -753,6 +754,25 @@ def fix(scene, what, target=""):
             rig.hinge(scene, o, Vector((lo.x + (hi.x - lo.x) * .06, mid.y, lo.z)), -48, 0)
         else:
             rig.hinge(scene, o, Vector((lo.x, mid.y, mid.z)), -45, 0)
+    elif what == "linkcount":
+        s.trk_links = 0
+        lo, hi = belt.box_of(v, v.one("TRACKLINK"))
+        n = round(belt.length(s) / max(.02, (hi.x - lo.x) / 1.12))
+        s.trk_links = max(rules.TRACK_LINKS[0], min(rules.TRACK_LINKS[1], n))
+        s.trk_pitch = round(belt.length(s) / s.trk_links, 4)
+    elif what == "beltaside":
+        belt.aside(scene, belt.standing(v))
+    elif what == "makebelt":
+        old = belt.standing(v)
+        belt.aside(scene, old + [q for q in scene.objects if q.get("ddm_beam")])
+        belt.make(scene, belt.paints(v))
+    elif what == "trackpull":
+        s.trk_pull_kn = int(belt.most_pull(v))
+    elif what == "viewturns":
+        top = belt.turntable(v)
+        for q in v.role("SEAT", "CAM") + [q for q in v.role("CAB") if q.parent is f]:
+            if top not in up(q):
+                attach(q, top, world_of(q))
     elif what == "freegate":
         o.ddm.gate = "FREE"
     elif what == "start":

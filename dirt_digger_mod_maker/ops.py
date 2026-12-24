@@ -289,7 +289,8 @@ class DDM_OT_mark(Vehicled, bpy.types.Operator):
     def description(cls, context, p):
         return {"FRAME": "The main body with frame, engine and cab. Select it and press this first", "WHEEL": "Each selected object becomes one wheel. Join twin tyres into one object first",
                 "BED": "A bed that tips. It gets a hinge, a dump area and (from the check) a cylinder", "FIXED": "A bed that stands still. It gets a dump area, but no hinge and no cylinder", "GATE": "The flap at the back of the bed. It gets a hinge at its top edge",
-                "MOVING": "Anything else that turns on a hinge", "CAB": "The cab. Helps to place the driver", "STEERWHEEL": "Turns when the player steers. Its middle and its column are measured from the model",
+                "MOVING": "Anything else that turns on a hinge", "TRACKLINK": "One link, lying flat on the ground: forward is forward, its inner side up. The game lays copies of it round both tracks",
+                "TRACKWHEEL": "A sprocket, idler or roller that turns with the moving track. Each selected piece turns round its own middle", "CAB": "The cab. Helps to place the driver", "STEERWHEEL": "Turns when the player steers. Its middle and its column are measured from the model",
                 "NONE": "Ordinary detail. It moves with the part it belongs to"}.get(p.role, "")
 
     def execute(self, context):

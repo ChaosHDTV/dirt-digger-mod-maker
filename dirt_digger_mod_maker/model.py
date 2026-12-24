@@ -92,7 +92,7 @@ class Vehicle:
 
     def parts(self):
         """Every part of the finished vehicle, the frame first, parents before children."""
-        out = [o for o in self.role("FRAME", "BED", "GATE", "MOVING", "WHEEL", "STEERWHEEL", "JACKLEG", "RAMMESH", "RAMOWN") if o.ddm.role != "RAMOWN" or self.ram_of(o)]
+        out = [o for o in self.role("FRAME", "BED", "GATE", "MOVING", "WHEEL", "STEERWHEEL", "JACKLEG", "TRACKLINK", "TRACKWHEEL", "RAMMESH", "RAMOWN") if o.ddm.role != "RAMOWN" or self.ram_of(o)]
         return sorted(out, key=lambda o: (0 if o is self.frame else 1, sum(1 for _ in up(o)), o.name))
 
     def ram_of(self, mesh):

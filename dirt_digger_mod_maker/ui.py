@@ -351,7 +351,7 @@ def groups(s):
     lamps = [("LAMP", k) for k, _ in points.LAMPS if s.kind != "trailer" or k in points.BACK]
     out = [("seat", "Driver" if rules.has_seat(s.kind) else "Coupling", [(r, "") for r in ("SEAT", "CAM", "EXIT", "HITCH", "JACK") if r in have]),
            ("work", "Coupler, tool and tracks" if s.kind != "wheeled" else "Coupler, edges and fifth wheel", [(r, "") for r in ("TRACK", "COUPLER", "EDGE", "FIFTH") if r in have]),
-           ("load", "Load, winch and towing", ([("LOAD", "")] if rules.rolls(s.kind) else []) + [(r, "") for r in ("TIE", "WINCH", "TOW") if r in have]), ("lamp", "Lights, always a pair", lamps)]
+           ("load", "Load, winch and towing", ([("LOAD", "")] if rules.has_bed(s.kind) else []) + [(r, "") for r in ("TIE", "WINCH", "TOW") if r in have]), ("lamp", "Lights, always a pair", lamps)]
     return [g for g in out if g[2]]
 
 
@@ -1006,7 +1006,7 @@ class DDM_PT_parts(Step, bpy.types.Panel):
             wrap(l, t if len(sel) == 1 else "%d objects selected, last one %s" % (len(sel), t), context, "OBJECT_DATA")
         l.label(text="What is it?")
         g = l.grid_flow(columns=2, even_columns=True, align=True)
-        for r, ic in (("FRAME", "MOD_BUILD"), ("WHEEL", "MESH_TORUS"), ("BED", "MESH_CUBE"), ("FIXED", "CUBE"), ("GATE", "SNAP_FACE"), ("MOVING", "CON_ROTLIKE"), ("CAB", "AUTO"), ("STEERWHEEL", "MESH_CIRCLE"), ("NONE", "DOT")):
+        for r, ic in (("FRAME", "MOD_BUILD"), ("WHEEL", "MESH_TORUS"), ("BED", "MESH_CUBE"), ("FIXED", "CUBE"), ("GATE", "SNAP_FACE"), ("MOVING", "CON_ROTLIKE"), ("CAB", "AUTO"), ("STEERWHEEL", "MESH_CIRCLE"), ("TRACKLINK", "MOD_ARRAY"), ("TRACKWHEEL", "MESH_CIRCLE"), ("NONE", "DOT")):
             if r not in rules.marks(context.scene.ddm.kind):
                 continue
             g.operator("ddm.mark", text=ROLE[r], icon=ic, depress=bool(o and sel and is_a(o, r))).role = r
@@ -1015,6 +1015,8 @@ class DDM_PT_parts(Step, bpy.types.Panel):
         c.operator("ddm.mirror", icon="MOD_MIRROR")
         c.operator("ddm.adopt_pieces", icon="AUTOMERGE_ON")
         v = Vehicle(context.scene)
+        if v.s.kind == "tracked" and v.frame:
+            c.operator("ddm.turntable", text="Upper body that turns all round", icon="ORIENTATION_GIMBAL")
         if o and sel and v.bed() is not v.frame and v.bed() in up(o):
             bed_box(l, v)
         p = owner(o) if o else None
@@ -1360,7 +1362,7 @@ class DDM_PT_places(Step, bpy.types.Panel):
             c = fold(l, "ddm_p_" + k, t)
             if c:
                 places(c, context, E)
-                if k == "load" and rules.rolls(s.kind):
+                if k == "load" and rules.has_bed(s.kind):
                     deck_row(c, context)
         from . import lightview
         lightview.box(l, context)

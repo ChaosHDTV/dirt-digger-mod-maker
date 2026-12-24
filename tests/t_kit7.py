@@ -115,7 +115,7 @@ def refused(fn):
 
 # ---------------------------------------------------------------- the words
 def t_rules():
-    ok("kit 9, game 0.5.8", rules.KIT == 9 and rules.GAME == "0.5.8", (rules.KIT, rules.GAME))
+    ok("kit 9, game 0.5.12", rules.KIT == 9 and rules.GAME == "0.5.12", (rules.KIT, rules.GAME))
     ok("aux levers have their keys now", "O / U" in rules.LEVERS["aux1"] and "Home" in rules.LEVERS["aux2"] and "known" not in rules.LEVERS["aux1"])
     from dirt_digger_mod_maker import props
     ok("no lever text says game 0.5.5", not any("0.5.5" in x for i in props.LEVER_ITEMS for x in i))

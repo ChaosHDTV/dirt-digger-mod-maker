@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import engine, glb, kit9, moving, rules
+from . import belt, engine, glb, kit9, moving, rules
 from .model import AX, Vehicle, apply, column, extra, middle, safe, v_owner, wheel_centre
 
 SWAP = Matrix(((0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (0, 0, 0, 1)))           # x forward, y left, z up  ->  the file's axes
@@ -177,8 +177,10 @@ def part_matrix(v, o):
         c, n = column(o)
         n = -n if o.ddm.away else n
         return Matrix.Translation(c) @ (q.to_3x3() @ Vector((0, 0, 1))).rotation_difference(n).to_matrix().to_4x4() @ q
-    if o.ddm.role == "WHEEL":
+    if o.ddm.role in ("WHEEL", "TRACKWHEEL"):
         return Matrix.Translation(wheel_centre(o)) @ q
+    if o.ddm.role == "TRACKLINK":                            # the game lays it: its place in the model says nothing
+        return Matrix.Identity(4)
     return Matrix.Translation(o.matrix_world.translation) @ q
 
 
@@ -214,8 +216,23 @@ def block(x0, x1, y0, y1, z0, z1):
     return np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], "f4")
 
 
+def track_blocks(v):
+    """A block for the room of each moving track, clear of the ground. The tracks are no part of the frame, so its own blocks don't have them."""
+    s = v.s
+    if s.kind != "tracked" or not v.role("TRACKLINK") or not (s.trk_xe and s.trk_re and s.trk_width):
+        return []
+    x0, z0 = belt.middle(v)
+    r, h = s.trk_re, s.trk_width / 2
+    side = [(x0 + a * (s.trk_xe + r * k), z0 + z * r) for a in (-1, 1) for k, z in ((.75, .3), (1, .8), (1, 1.25), (.75, 1.85))]
+    return [np.array([(x, y + e, z) for x, z in side for e in (-h, h)], "f4") for y in (s.trk_yc, -s.trk_yc)]
+
+
 def auto_blocks(v, o):
     """World-space point sets, one per solid block, for a part without shapes of its own."""
+    return _auto(v, o) + (track_blocks(v) if o is v.frame else [])
+
+
+def _auto(v, o):
     P = v.points(o)
     if not len(P):
         return []
@@ -240,7 +257,7 @@ def auto_blocks(v, o):
         if cut is None or not len(cut):
             return out
         P = cut.reshape(-1, 3)
-    if o is v.frame and (len(P) > 60 or cut is not None):    # the frame: slices from back to front
+    if (o is v.frame or v.s.kind == "tracked" and o is belt.turntable(v)) and (len(P) > 60 or cut is not None):    # the frame, or the upper body of a tracked machine: slices from back to front
         lo, hi = P[:, 0].min(), P[:, 0].max()
         n = max(1, min(10, int(round((hi - lo) / .8))))
         e = np.linspace(lo, hi, n + 1)
@@ -358,6 +375,7 @@ def draw_rams(scene, live=False, force=False):
     if live:
         return changed
     points.sync(scene)
+    belt.lay(scene)
     return changed
 
 
@@ -640,7 +658,7 @@ def compile_scene(scene, meshes=True, squeeze=True):
         if o.ddm.role != "WHEEL":
             bodies[n].update(extra(o))
         if meshes:
-            inv = M.inverted()
+            inv = (belt.link_matrix(v, o) if o.ddm.role == "TRACKLINK" else M).inverted()
             det = v.details(o)
             key = None
             if o.ddm.role == "WHEEL" and len(det) == 1 and not o.modifiers and det[0] is o:      # equal wheels share one mesh
@@ -833,7 +851,7 @@ def compile_scene(scene, meshes=True, squeeze=True):
     kit9.write(sheet, src, v, spot)
 
     # bed
-    b = v.load_box() if rules.rolls(s.kind) else None
+    b = v.load_box() if rules.has_bed(s.kind) else None
     if b and b[4] is not None:
         box = v.one("LOAD")
         n = place_name(v, box, "BED_")
@@ -1054,6 +1072,17 @@ def picture(p, size=(1024, 512), models=(), plain=False):
             cloud.append(c)
             lo, hi = np.minimum(lo, c.min(0)), np.maximum(hi, c.max(0))
         for n, sh in p.shapes.items() if p else ():
+            if hasattr(p, "object") and p.object[n].ddm.role == "TRACKLINK":          # the track as the game lays it
+                one = add(to_object(n, sh))
+                P = belt.laid(p.v)
+                for i, (x, y, z, a) in enumerate(P):
+                    W = Matrix.Translation((x, y, z)) @ Matrix.Rotation(a, 4, "Y")
+                    q = one if not i else add(bpy.data.objects.new(n, one.data))
+                    q.matrix_world = W
+                    c = apply(W, sh.pos)
+                    cloud.append(c)
+                    lo, hi = np.minimum(lo, c.min(0)), np.maximum(hi, c.max(0))
+                continue
             add(to_object(n, sh, p.matrix[n]))
             if len(sh.pos):
                 q = apply(p.matrix[n], sh.pos)

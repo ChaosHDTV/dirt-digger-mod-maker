@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The game's limits (modding kit 9, game 0.5.8) and the words for them. No Blender in here."""
+"""The game's limits (modding kit 9, game 0.5.12) and the words for them. No Blender in here."""
 import re
 import struct
 
-KIT, GAME = 9, "0.5.8"
+KIT, GAME = 9, "0.5.12"
 MAX_BODIES, MAX_WHEELS, MAX_TRIS, MAX_COLOURS, MAX_SHAPES = 24, 16, 300000, 16, 32
 MAX_EXTENT = 25.0
 MAX_ZIP = 150 * 1024 * 1024
@@ -33,6 +33,11 @@ def rolls(kind):
     return kind in ("wheeled", "trailer")
 
 
+def has_bed(kind):
+    """It can carry a bed that holds dirt. Tracked machines since game 0.5.11."""
+    return kind != "attachment"
+
+
 def has_steering(kind):
     return kind == "wheeled"
 
@@ -60,6 +65,7 @@ STEP_SECONDS, STATION_RADIUS = (1, 60), (.5, 4)
 
 # ---- tracks, attachments, semi trailers
 TRACK_WIDTH, TRACK_POWER, TRACK_PULL, TRACK_KMH = (.15, 1.2), (1e3, 2e6), (1e2, 2e6), 60
+LINK_TRIS, TRACK_LINKS = 600, (12, 120)                     # one link of a moving track, and links on each side
 BELLY = ((0, 25), (0, 25), (0, 5))
 TOOLS = ("bucket", "forks", "hook")
 PITCH, ROLL = (3, 25), (0, 8)
@@ -276,11 +282,11 @@ COLOUR = dict(PALETTE)
 
 def marks(kind):
     """What a piece of the model can be on this kind of machine."""
-    return {"trailer": ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "NONE"), "tracked": ("FRAME", "FIXED", "MOVING", "CAB", "NONE"),
+    return {"trailer": ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "NONE"), "tracked": ("FRAME", "BED", "FIXED", "GATE", "MOVING", "CAB", "TRACKLINK", "TRACKWHEEL", "NONE"),
             "attachment": ("FRAME", "FIXED", "NONE")}.get(kind, ("FRAME", "WHEEL", "BED", "FIXED", "GATE", "MOVING", "CAB", "STEERWHEEL", "NONE"))
 
 
 def pieces(kind):
     """The ready pieces that make sense on this kind of machine."""
-    return {"trailer": ("FRAME", "WHEELS", "BED", "TUB", "DECK", "RAMPS", "BOX", "TUBE"), "tracked": ("FRAME", "DECK", "CAB", "BOX", "TUBE"),
+    return {"trailer": ("FRAME", "WHEELS", "BED", "TUB", "DECK", "RAMPS", "BOX", "TUBE"), "tracked": ("FRAME", "BED", "TUB", "DECK", "CAB", "BOX", "TUBE"),
             "attachment": ("BOX", "TUBE")}.get(kind, ("FRAME", "WHEELS", "BED", "TUB", "DECK", "CAB", "RAMPS", "BOX", "TUBE"))

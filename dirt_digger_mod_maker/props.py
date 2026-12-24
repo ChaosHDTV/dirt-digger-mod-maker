@@ -47,8 +47,10 @@ ROLES = [
     ("FIFTH", "Fifth wheel", "The middle of the jaws, on the plate's top face"),
     ("STATION", "Work station", "Where Use on foot opens the machine's work panel"),
     ("SPRAY", "Spray bar", "The middle of a water tank's spray bar"),
+    ("TRACKLINK", "Track link", "One link of a moving track. The game lays copies of it all the way round. Counts as one of the 24 parts"),
+    ("TRACKWHEEL", "Track wheel", "A sprocket, idler or roller that turns with the moving track. Counts as one of the 24 parts"),
 ]
-BODY = {"FRAME", "BED", "GATE", "MOVING", "WHEEL", "RAMMESH", "RAMOWN", "STEERWHEEL", "JACKLEG"}
+BODY = {"FRAME", "BED", "GATE", "MOVING", "WHEEL", "RAMMESH", "RAMOWN", "STEERWHEEL", "JACKLEG", "TRACKLINK", "TRACKWHEEL"}
 MESHY = {"NONE", "CAB"}
 HANDLES = {"HINGE", "RAM_A", "RAM_B", "LOAD", "COM", "SEAT", "CAM", "EXIT", "LAMP", "HITCH", "JACK", "TOW", "WINCH", "TIE", "OTHER", "COUPLER", "EDGE", "TRACK", "FIFTH", "STATION", "SPRAY"}
 
@@ -494,6 +496,9 @@ class DDM_Object(bpy.types.PropertyGroup):
     ramp_speed: FloatProperty(name="Degrees per second", default=24, min=.1, max=360, precision=0, step=100, update=shared("ramp_speed"))
     ramp_nm: FloatProperty(name="Strength (Nm)", description="0: worked out from its weight", default=0, min=0, max=5000000, precision=0, step=50000, update=shared("ramp_nm"))
     jack_travel: FloatProperty(name="Winds down by", description="On foot at the leg, hold Use to wind the leg down below where it stands, so the drawbar rises this far. 0: a leg that doesn't wind down", default=.25, min=0, max=.6, unit="LENGTH", precision=2, update=touch)
+    track_job: EnumProperty(name="Turns as", items=[("SPROCKET", "Sprocket", "The toothed wheel that drives the track"), ("IDLER", "Idler", "The plain wheel at the other end"),
+                                                    ("ROLLER", "Roller", "A small wheel between them, below or above")], default="ROLLER", update=touch)
+    link_fixed: BoolProperty()                               # the link keeps the zero point an opened mod gave it
     jack_stow: FloatProperty(name="Winds up by", description="How far the leg winds up above where it stands, so its foot clears the road when hitched (and the drawbar lets down when it is not). 0: no higher", default=0, min=0, max=.6, unit="LENGTH", precision=2, update=touch)
     winch_kn: FloatProperty(name="Pull (kN)", description="10 kN hold about one tonne", default=60, min=1, max=300, precision=0, step=500, update=touch)
     winch_rope: FloatProperty(name="Rope", default=20, min=2, max=60, unit="LENGTH", precision=1, update=touch)
@@ -692,7 +697,7 @@ class DDM_Scene(bpy.types.PropertyGroup):
     trk_width: FloatProperty(name="Shoe width (m)", default=0, min=0, max=3, precision=3, step=1, update=touch)
     trk_yc: FloatProperty(name="Track middle from the centre (m)", description="Follows the track places when you move them", default=0, min=0, max=25, precision=3, step=1, update=touch)
     trk_xe: FloatProperty(name="Half length between end wheels (m)", description="Follows the track places when you move them", default=0, min=0, max=25, precision=3, step=1, update=touch)
-    trk_re: FloatProperty(name="End wheel radius (m)", default=0, min=0, max=3, precision=3, step=1, update=touch)
+    trk_re: FloatProperty(name="Half height of the track (m)", description="From the middle of an end wheel to the outer line of the track: as high as the track places sit above the ground", default=0, min=0, max=3, precision=3, step=1, update=touch)
     trk_belt: FloatProperty(name="Track thickness (m)", default=0, min=0, max=1, precision=3, step=1, update=touch)
     trk_roller_r: FloatProperty(name="Roller radius (m)", default=0, min=0, max=1, precision=3, step=1, update=touch)
     trk_rollers: StringProperty(name="Rollers at (m)", description="Where the lower rollers sit, from the middle of the track, forward positive, with commas between them", update=touch)
@@ -707,6 +712,9 @@ class DDM_Scene(bpy.types.PropertyGroup):
     trk_kmh_high: FloatProperty(name="Travel, high range (km/h)", default=0, min=0, max=60, precision=1, step=10, update=touch)
     trk_pull_kn: FloatProperty(name="Pull (kN)", default=0, min=0, max=2000, precision=0, step=100, update=touch)
     trk_travel_kw: FloatProperty(name="Travel power (kW)", default=0, min=0, max=2000, precision=0, step=100, update=touch)
+    trk_links: IntProperty(name="Links on each side", description="How many links lie round one track, 12 to 120. 0: as many as the distance between shoes asks for", default=0, min=0, max=400, update=touch)
+    trk_shoe: BoolProperty(name="No track in the model: use the game's own", description="A machine without a track gets plain dark shoes from the game. Switch it off if yours is meant to have none", default=True, update=touch)
+    trk_show: BoolProperty(name="Show the whole track", description="Copies of the link all the way round, as the game lays them. Only to look at", default=True, update=restep)
     trk_at: FloatVectorProperty(size=2)                      # yc and xe of the places when they were last looked at
     tex_files: StringProperty()                              # the pictures of the machine's textures: {path: name of the text that holds them}, see build.tex_*
     levers: CollectionProperty(type=DDM_Lever)

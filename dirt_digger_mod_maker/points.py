@@ -15,7 +15,7 @@ LAMPS = (("head", "Headlights"), ("tail", "Tail lights"), ("reverse", "Reversing
 NAMES = {"SEAT": "Driver's seat", "CAM": "Driver's camera", "EXIT": "Exit point", "TOW": "Tow point", "HITCH": "Coupling", "JACK": "Support leg", "COM": "Middle of the weight", "LOAD": "Dump area", "WINCH": "Winch", "TIE": "Tie-down rings",
          "TRACK": "Track ends", "COUPLER": "Coupler", "EDGE": "Bucket edges", "FIFTH": "Fifth wheel"}
 ONLY = {"wheeled": ("SEAT", "CAM", "EXIT", "COUPLER", "EDGE", "FIFTH", "TOW", "WINCH", "TIE", "COM"), "trailer": ("HITCH", "JACK", "TOW", "WINCH", "TIE", "COM"),
-        "tracked": ("SEAT", "CAM", "EXIT", "TRACK", "COUPLER", "EDGE", "TOW", "WINCH", "TIE", "COM"), "attachment": ("COUPLER", "EDGE", "COM")}
+        "tracked": ("SEAT", "CAM", "EXIT", "LOAD", "TRACK", "COUPLER", "EDGE", "TOW", "WINCH", "TIE", "COM"), "attachment": ("COUPLER", "EDGE", "COM")}
 HELP = ("CAM", "EXIT", "COM")                                # the game draws nothing there, so their model is only a help in Blender
 BACK = ("tail", "reverse")
 

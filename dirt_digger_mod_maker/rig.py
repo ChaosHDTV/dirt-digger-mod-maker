@@ -6,6 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+from . import belt
 from .model import GEOMETRY, Vehicle, column_of, roundest, tyre, up, wheel_centre
 from .shapes import attach, world_of
 
@@ -89,13 +90,20 @@ def mark(scene, objs, role, active=None):
                 return [fix_bed(scene, o)]
             if o.ddm.fixed == "BED" and role == "BED":
                 return [tip_bed(scene, o)]
+    if role == "TRACKWHEEL":
+        for o in tops:
+            clear(scene, o)
+            o.ddm.role = role
+            attach(o, v.frame, world_of(o))
+            belt.mark_wheel(scene, o)
+        return tops
     root = active if active in tops else max(tops, key=lambda o: len(o.data.vertices) if o.type == "MESH" else 0)
     if role in ("NONE", "CAB", "STEERWHEEL"):
         for o in tops:
             clear(scene, o)
             o.ddm.role = role
             if v.frame and o is not v.frame:
-                attach(o, v.frame, world_of(o))
+                attach(o, belt.seat_of(v, o) if role == "CAB" else v.frame, world_of(o))
             if role == "STEERWHEEL":
                 steering_wheel(o)
         return tops
@@ -129,7 +137,13 @@ def mark(scene, objs, role, active=None):
         return [fix_bed(scene, root)]
     root.ddm.role = role
     lo, hi = box_of(root)
-    if role == "GATE":
+    if role == "TRACKLINK":
+        root.ddm.link_fixed = False
+        attach(root, v.frame, world_of(root))
+        for o in v.role("TRACKLINK"):                        # there is only one
+            if o is not root:
+                o.ddm.role = "NONE"
+    elif role == "GATE":
         bed = v.bed()
         root.ddm.gate = "GAME" if bed.ddm.role == "BED" else "FREE"                  # only a bed that tips opens its tailgate
         attach(root, bed, world_of(root))
@@ -137,7 +151,7 @@ def mark(scene, objs, role, active=None):
         hinge(scene, root, Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, hi.z)), 0, 75)
     else:
         if v.frame:
-            attach(root, v.frame, world_of(root))
+            attach(root, belt.seat_of(v, root), world_of(root))
         d = hi - lo
         root.ddm.mass = max(20, round(d.x * d.y * (190 if role == "BED" else 120)))
         if role == "BED":
@@ -164,8 +178,10 @@ def fix_bed(scene, o):
         remove_ram(scene, a)
     unhinge(scene, o)
     o.ddm.role, o.ddm.fixed = "NONE", "BED"
-    attach(o, v.frame, world_of(o))
-    v.frame.ddm.mass += o.ddm.mass
+    f = belt.turntable(v) if scene.ddm.kind == "tracked" else None
+    f = f if f is not None and f in up(o) else v.frame
+    attach(o, f, world_of(o))
+    f.ddm.mass += o.ddm.mass
     for g in [g for g in o.children_recursive if g.ddm.role == "GATE" and g.ddm.gate == "GAME"]:     # the game opens a tailgate only by tipping
         unhinge(scene, g)
         g.ddm.role, g.ddm.fixed = "NONE", "GATE"

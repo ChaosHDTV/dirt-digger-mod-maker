@@ -386,12 +386,13 @@ def edges(scene):
 
 
 def track_meshes(v):
-    return [o for o in v.scene.objects if o.type == "MESH" and o.ddm.role in ("NONE", "OTHER", "FRAME") and re.search(r"(?i)track|belt|crawler", o.name) and not o.name.startswith("TRACK_")]
+    return [o for o in v.scene.objects if o.type == "MESH" and o.ddm.role in ("NONE", "OTHER", "FRAME") and not o.get("ddm_beam") and not o.hide_render and re.search(r"(?i)track|belt|crawler", o.name) and not o.name.startswith("TRACK_")]
 
 
 def measure_tracks(scene):
     """Puts the four TRACK_ places and the undercarriage numbers from the track parts, else from the frame's size.
     Returns "parts" or "frame" (what it went by)."""
+    from . import belt
     s, v = scene.ddm, Vehicle(scene)
     bpy.context.view_layer.update()
     M = track_meshes(v)
@@ -408,6 +409,13 @@ def measure_tracks(scene):
         lo, hi = lo.copy(), hi.copy()
         width = (hi.y - lo.y) * .18
         lo.z, hi.z = 0.0, max(.4, (hi.z - lo.z) * .25)
+    ends = [belt.axle(o) for o in v.role("TRACKWHEEL") if o.ddm.track_job != "ROLLER"]
+    link = v.one("TRACKLINK")
+    if link is not None and len(ends) > 1:                   # a moving track: its end wheels and the link say it all
+        by, a, b = "parts", *belt.box_of(v, link)
+        r, width = max(c.z for c in ends), b.y - a.y
+        y = max(abs(c.y) for c in ends) + width / 2
+        lo, hi = Vector((min(c.x for c in ends) - r, -y, 0)), Vector((max(c.x for c in ends) + r, y, 2 * r))
     re_ = max(.08, min(.8, (hi.z - max(0.0, lo.z)) / 2))
     s.trk_width = round(max(rules.TRACK_WIDTH[0], min(rules.TRACK_WIDTH[1], width)), 3)
     s.trk_re = round(re_, 3)
@@ -439,10 +447,12 @@ def tracks_page(l, context):
     ui.wrap(l, "It reads the parts whose name has \"track\" or \"belt\" in it, else the size of the frame, and places the four track ends.", context, "INFO", 8)
     n = len(v.role("TRACK"))
     ui.wrap(l, "%d of 4 track end places. Move them with G, the numbers follow." % n, context, "CHECKMARK" if n == 4 else "ERROR", 8)
+    from . import belt
+    belt.panel(l, context)
     c = ui.fold(l, "ddm_tracks", "Belt and undercarriage")
     if c:
         q = c.column(align=True)
-        for k, t in (("trk_width", "Shoe width"), ("trk_yc", "Sideways from the middle"), ("trk_xe", "Half length, end to end"), ("trk_re", "End wheel radius"), ("trk_belt", "Track thickness"),
+        for k, t in (("trk_width", "Shoe width"), ("trk_yc", "Sideways from the middle"), ("trk_xe", "Half length, end to end"), ("trk_re", "Half height of the track"), ("trk_belt", "Track thickness"),
                      ("trk_roller_r", "Lower roller radius"), ("trk_rollers", "Rollers at (forward +)"), ("trk_pitch", "Distance between shoes")):
             q.prop(s, k, text=t)
         c.label(text="Flat belly underneath:")

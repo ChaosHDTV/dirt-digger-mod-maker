@@ -21,14 +21,16 @@ ITEMS = [
     ("SEMI", "Semi tractor", "Six wheels, twin tyres and a fifth wheel"),
     ("FLATSEMI", "Flatbed semi trailer", "Kingpin, landing legs and tie-down rings"),
     ("TIPSEMI", "Tipping semi trailer", "Kingpin, landing legs and a tipping body"),
+    ("DUMPER", "Tracked dumper", "Moving tracks, a tipping bed and an upper body that turns all the way round"),
 ]
 NAMES = {"TIPPER": "My Tipper", "FLATBED": "My Flatbed", "TRAILER": "My Tipper Trailer", "FLATTRAILER": "My Flatbed Trailer", "TRACTOR": "My Tractor",
-         "EXCAVATOR": "My Excavator", "CTL": "My Track Loader", "BUCKET": "My Digging Bucket", "SEMI": "My Semi Tractor", "FLATSEMI": "My Flatbed Semi", "TIPSEMI": "My Tipper Semi"}
+         "EXCAVATOR": "My Excavator", "CTL": "My Track Loader", "BUCKET": "My Digging Bucket", "SEMI": "My Semi Tractor", "FLATSEMI": "My Flatbed Semi", "TIPSEMI": "My Tipper Semi", "DUMPER": "My Tracked Dumper"}
 TEXTS = {"TIPPER": "A cab-over truck with a tipping bed. The tailgate opens by itself when the bed goes up.", "FLATBED": "A cab-over truck with a flat deck.",
          "TRAILER": "A drawbar trailer with a tipping bed. Hook it on a tow pin.", "FLATTRAILER": "A low drawbar trailer with a flat deck.", "TRACTOR": "A farm tractor with a rear lift and a tow pin.",
          "EXCAVATOR": "A tracked excavator with a slewing top, a quick coupler and a dozer blade.", "CTL": "A compact track loader with a quick-attach plate.",
          "BUCKET": "A digging bucket. It goes on the machine it says, switched on with that machine's mod.", "SEMI": "A semi tractor with a fifth wheel.",
-         "FLATSEMI": "A flatbed semi trailer with landing legs and tie-down rings.", "TIPSEMI": "A tipping semi trailer with landing legs."}
+         "FLATSEMI": "A flatbed semi trailer with landing legs and tie-down rings.", "TIPSEMI": "A tipping semi trailer with landing legs.",
+         "DUMPER": "A tracked dumper. Its cab and tipping bed turn all the way round on the tracks."}
 
 
 def make(scene, kind, paint="Petrol", second="Silver", front_axles=1, rear_axles=2, bed_length=5.2, bed_height=1.0, tool_for="CTL"):

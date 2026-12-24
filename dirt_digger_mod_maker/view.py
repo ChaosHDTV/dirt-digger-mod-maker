@@ -105,6 +105,8 @@ def apply(scene, spare=True):
         if k is None or o.name not in vl.objects:
             continue
         hide = k not in on
+        if o.get("ddm_belt"):                                # the track as the game lays it is part of the picture
+            hide = not s.trk_show
         if k == "SOLID" and s.solid_edit is not None:        # while editing: only the part's own blocks
             hide = o.parent is None or owner(o.parent) is not s.solid_edit
         if hide and o.select_get(view_layer=vl):
@@ -307,6 +309,8 @@ def sliders(scene):
         return out[:6]
     if s.step == "WHEELS":
         W = [o for o in scene.objects if o.ddm.role == "WHEEL"]
+        if any(o.ddm.role == "TRACKLINK" for o in scene.objects):
+            return [("*roll", "Run the track", s.pose_roll / 100, -1.0, pose_text("pose_roll", s.pose_roll))]
         if not W:
             return []
         a = [("*steer", "Steer")] if any(w.ddm.steer for w in W) or any(o.ddm.role == "STEERWHEEL" for o in scene.objects) else []

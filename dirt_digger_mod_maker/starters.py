@@ -11,7 +11,7 @@ from . import rig, rules, templates
 from .model import Vehicle, extra
 from .shapes import Builder
 
-KINDS = {"EXCAVATOR": "tracked", "CTL": "tracked", "BUCKET": "attachment", "SEMI": "wheeled", "FLATSEMI": "trailer", "TIPSEMI": "trailer"}
+KINDS = {"EXCAVATOR": "tracked", "CTL": "tracked", "DUMPER": "tracked", "BUCKET": "attachment", "SEMI": "wheeled", "FLATSEMI": "trailer", "TIPSEMI": "trailer"}
 FIFTH_Z = 1.25                                               # the height of a fifth wheel and of a kingpin
 LEGS = .17                                                   # the landing legs hold the plate this much higher than drawn
 
@@ -54,53 +54,17 @@ def seat(scene, part_, at, exit_at, frame):
 
 
 # ---------------------------------------------------------------- tracks
-def track(scene, c, frame, side, yc, width, xe, re_, name):
-    """One track: the belt with its cleats and the wheels inside."""
-    b = Builder(name, *c)
-    y = side * yc
-    y0, y1 = y - width / 2, y + width / 2
-    path = []
-    n = 14
-    for k in range(n + 1):
-        a = math.radians(-90 + 180 * k / n)
-        path.append((xe + re_ * math.cos(a), re_ + re_ * math.sin(a)))
-    for k in range(n + 1):
-        a = math.radians(90 + 180 * k / n)
-        path.append((-xe + re_ * math.cos(a), re_ + re_ * math.sin(a)))
-    inner = []
-    for x, z in path:
-        cx = xe if x > 0 else -xe
-        inner.append((cx + (x - cx) * .78, re_ + (z - re_) * .78))
-    for i in range(len(path)):
-        j = (i + 1) % len(path)
-        b.prism([path[i], path[j], inner[j], inner[i]], y0, y1, "Rubber", 0)
-    long = int(2 * xe / .17)
-    for k in range(long + 1):                                # cleats, above and below
-        x = -xe + 2 * xe * k / long
-        b.box(x - .025, x + .025, y0 - .004, y1 + .004, 2 * re_ - .012, 2 * re_ + .016, "Black", .004)
-        b.box(x - .025, x + .025, y0 - .004, y1 + .004, 0, .016, "Black", .004)
-    face = y1 if side > 0 else y0
-    out = side
-    for x in (-xe, xe):
-        b.cyl((x, y, re_), (x, face - out * .03, re_), re_ * .72, "Dark steel", 28)
-        b.cyl((x, face - out * .04, re_), (x, face + out * .01, re_), re_ * .30, "Second", 20)
-    for k in range(4):
-        x = -xe + 2 * xe * (k + 1) / 5
-        b.cyl((x, y, re_ * .55), (x, face - out * .06, re_ * .55), re_ * .28, "Dark steel", 16)
-    b.box(-xe, xe, y - side * width * .25 - .06, y - side * width * .25 + .06, re_ * .7, re_ * 1.45, "Dark grey", .03)        # track frame
-    o = b.object(scene, (0, 0, 0), frame)
-    o.name = name
-    return o
-
-
-def tracks(scene, numbers):
-    """The four places and the numbers of the undercarriage and the drive."""
-    from . import pages
-    s = scene.ddm
-    pages.measure_tracks(scene)
+def tracks(scene, c, numbers, rubber=False):
+    """The four places, the numbers of the undercarriage and the drive, and a track that runs round."""
+    from . import belt
+    s, f = scene.ddm, Vehicle(scene).frame
     for k, x in numbers.items():
         setattr(s, k, x)
     s.trk_at = (s.trk_yc, s.trk_xe)
+    for end, x in (("Front", s.trk_xe), ("Rear", -s.trk_xe)):
+        for q, y in (("L", s.trk_yc), ("R", -s.trk_yc)):
+            rig.handle(scene, "TRACK", "TRACK_%s%s" % (end, q), (x, y, s.trk_re), f).ddm.track_end = end.lower()
+    belt.make(scene, c, rubber)
 
 
 # ---------------------------------------------------------------- the excavator
@@ -117,8 +81,6 @@ def excavator(scene, c):
     frame = b.object(scene)
     frame.name = "Undercarriage"
     frame.ddm.role, frame.ddm.mass = "FRAME", 3200
-    for side, q in ((1, "L"), (-1, "R")):
-        track(scene, c, frame, side, 1.0, .45, 1.3, .3, "Track_" + q)
 
     # the turret: deck, engine cover with the counterweight, tank and cab
     T = Builder("Turret", *c)
@@ -201,8 +163,8 @@ def excavator(scene, c):
     lamp(scene, turret, "LAMP_Work", (1.14, -.90, 1.36), "work")
     for y, q in ((.55, "L"), (-.55, "R")):
         lamp(scene, turret, "LAMP_Tail" + q, (-1.72, y, 1.20), "tail", True)
-    tracks(scene, dict(trk_width=.45, trk_yc=1.0, trk_xe=1.3, trk_re=.3, trk_belt=.07, trk_roller_r=.1, trk_rollers="-0.8, -0.27, 0.27, 0.8", trk_pitch=.135, trk_belly_l=2.0, trk_belly_w=1.1,
-                       trk_belly_c=.34, trk_power=48000, trk_rpm=2200, trk_idle=1000, trk_kmh_low=2.8, trk_kmh_high=4.6, trk_pull_kn=62, trk_travel_kw=34))
+    tracks(scene, c, dict(trk_width=.45, trk_yc=1.0, trk_xe=1.3, trk_re=.3, trk_belt=.07, trk_roller_r=.1, trk_rollers="-0.8, -0.27, 0.27, 0.8", trk_pitch=.135, trk_belly_l=2.0, trk_belly_w=1.1,
+                       trk_belly_c=.34, trk_power=54000, trk_rpm=2200, trk_idle=1000, trk_kmh_low=2.8, trk_kmh_high=4.6, trk_pull_kn=62, trk_travel_kw=34))
     s.controls, s.shelf, s.fuel_tank, s.price = "excavator", "excavator", 120, 96000
     return frame
 
@@ -235,9 +197,7 @@ def track_loader(scene, c):
     b.box(.80, .90, -.46, .46, .56, .70, "Dark grey", .02)
     frame = b.object(scene)
     frame.name = "Loader frame"
-    frame.ddm.role, frame.ddm.mass = "FRAME", 3200
-    for side, q in ((1, "L"), (-1, "R")):
-        track(scene, c, frame, side, .72, .38, .78, .28, "Track_" + q)
+    frame.ddm.role, frame.ddm.mass = "FRAME", 3300
 
     pin = Vector((-.95, 0, 2.04))
     A = Builder("Arms", *c)
@@ -265,9 +225,97 @@ def track_loader(scene, c):
     for y, q in ((.34, "L"), (-.34, "R")):
         lamp(scene, frame, "LAMP_Head" + q, (.77, y, 2.24), "head")
         lamp(scene, frame, "LAMP_Tail" + q, (-1.25, y * 1.7, 1.18), "tail", True)
-    tracks(scene, dict(trk_width=.38, trk_yc=.72, trk_xe=.78, trk_re=.28, trk_belt=.075, trk_roller_r=.1, trk_rollers="-0.56, -0.28, 0, 0.28, 0.56", trk_pitch=.0857, trk_belly_l=1.8,
-                       trk_belly_w=.9, trk_belly_c=.26, trk_power=55000, trk_rpm=2500, trk_idle=1100, trk_kmh_low=8.6, trk_kmh_high=12.4, trk_pull_kn=36, trk_travel_kw=38))
+    tracks(scene, c, dict(trk_width=.38, trk_yc=.72, trk_xe=.78, trk_re=.28, trk_belt=.075, trk_roller_r=.1, trk_rollers="-0.56, -0.28, 0, 0.28, 0.56", trk_pitch=.0857, trk_belly_l=1.8,
+                       trk_belly_w=.9, trk_belly_c=.26, trk_power=55000, trk_rpm=2500, trk_idle=1100, trk_kmh_low=8.6, trk_kmh_high=12.4, trk_pull_kn=36, trk_travel_kw=38), True)
     s.controls, s.shelf, s.fuel_tank, s.price = "ctl", "ctl", 95, 72000
+    return frame
+
+
+# ---------------------------------------------------------------- the tracked dumper
+def dumper(scene, c):
+    """Cab, engine and tipping bed stand on an upper body that turns all the way round."""
+    s = scene.ddm
+    b = Builder("Undercarriage", *c)
+    b.box(-1.15, 1.15, -.60, .60, .44, .82, "Dark grey", .05)
+    b.cyl((0, 0, .80), (0, 0, .94), .62, "Dark steel", 40, bevel=.015)
+    for x in (-.75, .75):
+        b.box(x - .20, x + .20, -.92, .92, .42, .68, "Dark grey", .03)
+    frame = b.object(scene)
+    frame.name = "Undercarriage"
+    frame.ddm.role, frame.ddm.mass = "FRAME", 4600
+
+    x0, x1, floor, pin = -2.15, .62, 1.62, Vector((-1.73, 0, 1.39))
+    T = Builder("Upper body", *c)
+    T.cyl((0, 0, .94), (0, 0, 1.02), .66, "Dark steel", 40)
+    T.box(-.70, .74, -.72, .72, 1.00, 1.06, "Dark grey", .01)
+    for s_ in (-1, 1):                                       # two beams that carry it all, with the ears the bed turns in
+        a, e = sorted((s_ * .54, s_ * .68))
+        T.box(-1.92, 2.10, a, e, 1.04, 1.26, "Dark grey", .02)
+        a, e = sorted((s_ * .55, s_ * .67))
+        T.prism([(-1.94, 1.20), (-1.50, 1.20), (-1.64, 1.47), (-1.82, 1.47)], a, e, "Dark steel", .008)
+        for x in (-.95, .35):                                # rubber blocks the bed lies on
+            T.box(x - .08, x + .08, a, e, 1.25, 1.34, "Rubber", .01)
+    T.cyl((pin.x, -.70, pin.z), (pin.x, .70, pin.z), .040, "Steel", 16)
+    for x in (-1.80, -1.05, .30):
+        T.box(x - .06, x + .06, -.60, .60, 1.06, 1.20, "Dark grey", .01)
+    T.box(.68, 2.20, -1.14, 1.14, 1.06, 1.30, "Dark grey", .03)                                                                # platform in front
+    T.box(2.12, 2.24, -1.16, 1.16, 1.00, 1.36, "Dark steel", .03)
+    T.box(.74, 2.10, -1.10, -.06, 1.30, 2.06, "Paint", .08)                                                                    # engine beside the cab
+    for k in range(7):
+        T.box(2.095, 2.115, -.98, -.18, 1.40 + k * .08, 1.44 + k * .08, "Black", 0)
+        T.box(.90 + k * .14, .96 + k * .14, -1.115, -1.095, 1.55, 1.92, "Black", 0)
+    T.cyl((.95, -.84, 2.02), (.95, -.84, 2.46), .055, "Dark steel", 16)
+    T.cyl((.95, -.84, 2.14), (.95, -.84, 2.36), .080, "Dark steel", 16, bevel=.01)
+    T.box(.80, 1.30, -.60, -.30, 2.05, 2.09, "Dark grey", .01)
+    cx0, cx1, cy0, cy1, z0, z1 = .78, 2.12, .02, 1.12, 1.30, 2.86                                                                # the cab
+    T.box(cx0, cx1, cy0, cy1, z0, z0 + .06, "Dark grey")
+    for x in (cx0, cx1 - .07):
+        for y in (cy0, cy1 - .07):
+            T.box(x, x + .07, y, y + .07, z0 + .06, z1, "Paint", .01)
+    T.box(cx0, cx0 + .05, cy0, cy1, z0 + .06, z0 + .62, "Paint", .01)
+    T.box(cx1 - .05, cx1, cy0, cy1, z0 + .06, z0 + .42, "Paint", .01)
+    for y in (cy0, cy1 - .05):
+        T.box(cx0, cx1, y, y + .05, z0 + .06, z0 + .46, "Paint", .01)
+        T.box(cx0, cx1, y, y + .05, z1 - .10, z1, "Paint", .01)
+    for x in (cx0, cx1 - .05):
+        T.box(x, x + .05, cy0, cy1, z1 - .10, z1, "Paint", .01)
+    T.box(cx0 - .05, cx1 + .08, cy0 - .03, cy1 + .03, z1, z1 + .09, "Paint", .03)
+    T.box(1.02, 1.44, .36, .80, 1.68, 1.80, "Seat", .05)
+    T.prism([(.96, 1.78), (1.08, 1.78), (.98, 2.38), (.88, 2.38)], .37, .79, "Seat", .04)
+    T.box(1.08, 1.40, .46, .70, 1.36, 1.68, "Dark grey", .02)
+    T.box(1.86, 2.04, .16, 1.00, 1.36, 1.98, "Dark grey", .04)                                                                 # dashboard
+    for y in (.40, .76):
+        T.tube([(1.62, y, 1.36), (1.58, y, 1.94)], .014, "Black", 8)
+        T.ball((1.58, y, 1.96), .026, "Black")
+    for k in range(3):
+        T.box(1.00 + k * .34, 1.18 + k * .34, 1.13, 1.18, 1.10, 1.14, "Steel", .004)
+    turret = part(scene, T, "Upper body", 3500, frame, (0, 0, .94))
+    rig.hinge(scene, turret, Vector((0, 0, .94)), -180, 180, "z", "PIN_Swing")
+    h = Vehicle(scene).hinge(turret).ddm
+    h.all_round, h.motor, h.motor_lever, h.motor_speed, h.motor_nm, h.motor_flow = True, True, "swing", 36, 30000, .0008
+
+    for k, (xa, xb, ya, yb, za, zb) in enumerate(((-1.94, .66, -.68, .68, 1.00, 1.32), (.68, 2.24, -1.16, 1.16, 1.00, 1.36), (.74, 2.12, -1.10, -.06, 1.36, 2.08), (cx0, cx1, cy0, cy1, 1.36, z1 + .09))):
+        q = Builder("Block", *c)                             # solid blocks that leave the room for the bed free
+        q.box(xa, xb, ya, yb, za, zb, "Dark grey", 0)
+        q = q.object(scene, (0, 0, 0), turret)
+        q.name = "Block upper body %d" % (k + 1)
+        rig.shape_of(scene, q)
+    templates.tipper_bed(scene, c, turret, x0, x1, floor, .62, pin)
+    bpy.context.view_layer.update()
+    seat(scene, turret, (1.22, .58, 1.80), (.4, 2.3, .3), frame)
+    for y, q in ((.98, "L"), (-.98, "R")):
+        lamp(scene, turret, "LAMP_Head" + q, (2.25, y, 1.20), "head")
+        lamp(scene, turret, "LAMP_Tail" + q, (-1.96, y * .62, 1.14), "tail", True)
+    for y, q in ((1.02, "L"), (.12, "R")):
+        lamp(scene, turret, "LAMP_Work" + q, (cx1 + .09, y, z1 + .04), "work")
+    tracks(scene, c, dict(trk_width=.50, trk_yc=.95, trk_xe=1.42, trk_re=.40, trk_belt=.085, trk_roller_r=.11, trk_rollers="-0.9, -0.45, 0, 0.45, 0.9", trk_pitch=.15, trk_belly_l=2.3, trk_belly_w=1.1,
+                          trk_belly_c=.42, trk_power=65000, trk_rpm=2200, trk_idle=900, trk_kmh_low=5, trk_kmh_high=10, trk_pull_kn=95, trk_travel_kw=60))
+    for name, text, keys, pad in (("tip", "Tip the bed", ("I", "K"), "right_y"), ("swing", "Turn the upper body", None, None)):
+        d = s.levers.add()
+        d.name, d.label = name, text
+        if keys:
+            d.plus, d.minus, d.pad = *keys, pad
+    s.controls, s.shelf, s.fuel_tank, s.price, s.payload = "excavator", "adt", 180, 88000, 6000
     return frame
 
 
@@ -492,6 +540,8 @@ def make(scene, kind, c, axles, length, height, tool_for="CTL"):
         return excavator(scene, c)
     if kind == "CTL":
         return track_loader(scene, c)
+    if kind == "DUMPER":
+        return dumper(scene, c)
     if kind == "BUCKET":
         return bucket(scene, c, tool_for == "EXCAVATOR")
     if kind == "SEMI":

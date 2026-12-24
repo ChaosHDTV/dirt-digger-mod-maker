@@ -1,5 +1,17 @@
 # Changes
 
+## 1.16.0 (beta)
+
+Made for game 0.5.12 and modding kit 9.
+
+- **Tracks that move:** "Make a moving track" on the Tracks step makes one steel or rubber link and shows it laid all the way round, with sprockets, idlers and rollers that turn. Your own link and wheels work too, and "Run the track" shows them moving. The check knows the game's limits (600 triangles a link, 12 to 120 links, 24 parts) and repairs what it can.
+- **Tipping beds on tracked machines,** with tailgate, hoist and load.
+- **Upper bodies that turn:** one button gives the selected part its hinge, motor and lever. Cab, bed, seat and the driver's view turn along.
+- **New ready machine: tracked dumper** with a turning upper body and a tipping bed. The ready excavator and track loader have moving tracks now.
+- **Finished tracked mods open and export whole.** Before, their moving links, turning wheels and bed were lost, and the game refused the exported mod.
+- The engine power of tracked machines is written where the game's shop reads it too. Before, the shop took 55 kW for every one of them.
+- The collision of a turning upper body is cut into slices, so it follows its shape better.
+
 ## 1.15.1 (beta)
 
 - Projects (.blend) and shelf parts saved with 1.13.1 or older open correctly again. Since 1.14.0 their wheels came up as tailgates and their hinges as cylinder parts. Just open the file and save it again.
